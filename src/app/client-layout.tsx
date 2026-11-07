@@ -8,7 +8,6 @@ import NextTopLoader from 'nextjs-toploader';
 import { CommandPalette } from '@/components/command-palette';
 import { QuickAddModal } from '@/components/quick-add-modal';
 import { ExpeditionDossier } from '@/components/dossier/expedition-dossier';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts';
@@ -88,7 +87,6 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
           <Button type="button" variant="outline" size="icon" onClick={() => setCmdOpen(true)} className="sm:hidden" aria-label="Open search">
             <Search className="size-4" />
           </Button>
-          <ThemeToggle />
           <Button type="button" onClick={() => setQuickAddOpen(true)}>
             <Plus className="size-4" />
             <span className="hidden sm:inline">Add</span>

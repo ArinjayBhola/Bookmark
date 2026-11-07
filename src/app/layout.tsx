@@ -18,7 +18,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${merriweather.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${merriweather.variable}`}>
       <body className="flex min-h-screen overflow-hidden bg-[var(--background)] font-sans text-[var(--foreground)] antialiased">
         <QueryProvider>
           <ClientLayout>{children}</ClientLayout>

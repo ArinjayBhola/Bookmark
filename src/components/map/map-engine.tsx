@@ -338,7 +338,7 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
                 }}
               >
                 <div className="absolute -top-1 size-8 rounded-full bg-[var(--accent)]/25 animate-ping pointer-events-none" />
-                <div className="flex items-center gap-1.5 rounded-[var(--radius-md)] border-2 border-white bg-[var(--accent)] px-3.5 py-2 text-white shadow-[var(--shadow-soft)] transition-transform active:scale-95 dark:text-zinc-950">
+                <div className="flex items-center gap-1.5 rounded-[var(--radius-md)] border-2 border-white bg-[var(--accent)] px-3.5 py-2 text-white shadow-[var(--shadow-soft)] transition-transform active:scale-95">
                   <LocateFixed className="size-4 shrink-0" />
                   <span className="text-xs font-bold font-sans tracking-tight">
                     {copiedUserPin ? 'Copied coordinates' : 'My location'}

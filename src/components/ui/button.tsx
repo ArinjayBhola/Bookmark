@@ -15,7 +15,7 @@ const buttonVariants = cva(
         outline:
           "border bg-[var(--surface)] text-[var(--foreground)] shadow-sm hover:bg-[var(--surface-muted)]",
         secondary:
-          "bg-[var(--surface-muted)] text-[var(--foreground)] hover:brightness-95 dark:hover:brightness-110",
+          "bg-[var(--surface-muted)] text-[var(--foreground)] hover:brightness-95",
         ghost: "text-[var(--foreground)] hover:bg-[var(--surface-muted)]",
         link: "text-[var(--foreground)] underline-offset-4 hover:underline",
       },

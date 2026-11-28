@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { BarChart2, Compass, Map, Plus, Search } from 'lucide-react';
+import { BarChart2, Compass, House, Map, Plus, Search } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import NextTopLoader from 'nextjs-toploader';
 import { CommandPalette } from '@/components/command-palette';
@@ -33,6 +33,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
   };
 
   const navItems = [
+    { name: 'Home', href: '/home', icon: House },
     { name: 'Map', href: '/', icon: Compass },
     { name: 'Tracking', href: '/tracking', icon: BarChart2 },
   ];
@@ -56,7 +57,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
           </div>
         </button>
 
-        <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 rounded-[var(--radius-md)] border bg-[var(--surface-muted)] p-1 md:flex">
+        <nav className="hidden items-center xl:absolute xl:left-1/2 xl:-translate-x-1/2 gap-1 rounded-[var(--radius-md)] border bg-[var(--surface-muted)] p-1 md:flex">
           {navItems.map((item) => {
             const isActive = pathname === item.href;
             return (
@@ -94,7 +95,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <nav className="grid h-12 shrink-0 grid-cols-2 border-b bg-[var(--surface)] md:hidden">
+      <nav className="grid h-12 shrink-0 grid-cols-3 border-b bg-[var(--surface)] md:hidden">
         {navItems.map((item) => {
           const isActive = pathname === item.href;
           return (

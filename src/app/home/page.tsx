@@ -17,7 +17,7 @@ export default function HomePage() {
       <SectionHeader eyebrow="Personal workspace" title="Home" description="Your everyday tools, one click away." />
       <nav aria-label="Personal apps" className="grid gap-5 lg:grid-cols-3">
         {apps.map((app) => (
-          <Link key={app.name} href={app.href} prefetch={false} className="group rounded-[var(--radius-lg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]">
+          <Link key={app.name} href={app.href} prefetch={false} target={app.current ? undefined : '_blank'} rel={app.current ? undefined : 'noopener noreferrer'} className="group rounded-[var(--radius-lg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]">
             <Surface className="flex h-full flex-col p-6 transition group-hover:border-[var(--accent)] group-hover:shadow-[var(--shadow-soft)]">
               <div className="mb-7 flex items-center justify-between gap-3">
                 <span className="flex size-12 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)]"><app.icon aria-hidden="true" className="size-6" /></span>

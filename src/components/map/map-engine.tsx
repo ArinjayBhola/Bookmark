@@ -6,6 +6,7 @@ import useSupercluster from 'use-supercluster';
 import { Layers, LocateFixed, Mountain } from 'lucide-react';
 import { getDiscoveryById } from '@/app/actions/discovery';
 import { useQuery } from '@tanstack/react-query';
+import { TerrainMap } from './terrain-map';
 
 interface DiscoveryMapItem {
   id: string;
@@ -126,12 +127,12 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
   }, []);
 
   // 1. Session Storage Initialization
-  const [mapMode, setMapMode] = React.useState<'STREET' | 'SATELLITE'>(() => {
+  const [mapMode, setMapMode] = React.useState<'STREET' | 'SATELLITE' | '3D'>(() => {
     if (typeof window !== 'undefined') {
       const saved = sessionStorage.getItem('terrain_vault_map_mode');
-      if (saved === 'STREET' || saved === 'SATELLITE') return saved;
+      if (saved === 'STREET' || saved === 'SATELLITE' || saved === '3D') return saved;
     }
-    return 'SATELLITE'; // Default to Satellite for Google Earth look
+    return '3D';
   });
 
   const [viewState, setViewState] = React.useState<ViewState>(() => {
@@ -246,8 +247,8 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
           zoom: map.getZoom() || prev.zoom,
           latitude: map.getCenter()?.lat() || prev.latitude,
           longitude: map.getCenter()?.lng() || prev.longitude,
-          bearing: map.getHeading() || prev.bearing,
-          pitch: map.getTilt() || prev.pitch,
+          bearing: map.getHeading() ?? prev.bearing,
+          pitch: map.getTilt() ?? prev.pitch,
         }));
       };
       
@@ -280,6 +281,7 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
       <div className="absolute right-4 top-4 z-10 flex items-center gap-1 rounded-[var(--radius-md)] border bg-[var(--surface)]/95 p-1 font-sans shadow-[var(--shadow-soft)] backdrop-blur">
         <button
           type="button"
+          aria-pressed={mapMode === 'STREET'}
           onClick={() => { setMapMode('STREET'); }}
           className={`flex items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-xs font-semibold transition ${mapMode === 'STREET' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
         >
@@ -288,15 +290,25 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
         </button>
         <button
           type="button"
+          aria-pressed={mapMode === 'SATELLITE'}
           onClick={() => { setMapMode('SATELLITE'); }}
           className={`rounded-[var(--radius-sm)] px-3 py-1.5 text-xs font-semibold transition ${mapMode === 'SATELLITE' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
         >
           Satellite
         </button>
+        <button
+          type="button"
+          aria-pressed={mapMode === '3D'}
+          onClick={() => setMapMode('3D')}
+          className={`flex items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-xs font-semibold transition ${mapMode === '3D' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
+        >
+          <Mountain className="size-3.5" />
+          3D
+        </button>
       </div>
 
       <GoogleMap
-        mapContainerStyle={{ width: '100%', height: '100%' }}
+        mapContainerStyle={{ width: '100%', height: '100%', visibility: mapMode === '3D' ? 'hidden' : 'visible' }}
         center={{ lat: viewState.latitude, lng: viewState.longitude }}
         zoom={viewState.zoom}
         tilt={0}
@@ -420,6 +432,17 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
           );
         })}
       </GoogleMap>
+      {mapMode === '3D' && (
+        <TerrainMap
+          discoveries={discoveries}
+          activeDiscovery={activeDiscovery}
+          initialView={viewState}
+          routeLine={routeLine}
+          userGeolocation={userGeolocation}
+          onSelectDiscovery={onSelectDiscovery}
+          onFallback={() => setMapMode('SATELLITE')}
+        />
+      )}
     </div>
   );
 }

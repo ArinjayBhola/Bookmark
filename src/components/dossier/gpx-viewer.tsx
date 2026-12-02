@@ -1,202 +1,132 @@
-'use client';
-
-import * as React from 'react';
-import { Activity, TrendingUp, Map as MapIcon, RefreshCw } from 'lucide-react';
-
-interface GPXViewerProps {
-  url: string;
-  name: string;
-}
-
-interface TrackPoint {
-  lat: number;
-  lon: number;
-  ele: number;
-  dist: number; // cumulative distance in km
-}
-
-export function GPXViewer({ url, name }: GPXViewerProps) {
-  const [trackPoints, setTrackPoints] = React.useState<TrackPoint[]>([]);
-  const [stats, setStats] = React.useState({ distance: 0, maxEle: 0, minEle: 0, eleGain: 0 });
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    async function fetchGPX() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('Failed to fetch GPX file');
-        const text = await res.text();
-
-        const parser = new DOMParser();
-        const xml = parser.parseFromString(text, 'text/xml');
-        const trkpts = xml.getElementsByTagName('trkpt');
-
-        if (trkpts.length === 0) {
-          throw new Error('No track points found in GPX file');
-        }
-
-        const pts: TrackPoint[] = [];
-        let cumDist = 0;
-        let maxEle = -Infinity;
-        let minEle = Infinity;
-        let eleGain = 0;
-
-        // Haversine formula helper
-        const getDist = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-          const R = 6371; // km
-          const dLat = ((lat2 - lat1) * Math.PI) / 180;
-          const dLon = ((lon2 - lon1) * Math.PI) / 180;
-          const a =
-            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-          return R * c;
-        };
-
-        for (let i = 0; i < trkpts.length; i++) {
-          const pt = trkpts[i];
-          const lat = parseFloat(pt.getAttribute('lat') || '0');
-          const lon = parseFloat(pt.getAttribute('lon') || '0');
-          const eleNode = pt.getElementsByTagName('ele')[0];
-          const ele = eleNode ? parseFloat(eleNode.textContent || '0') : 0;
-
-          if (i > 0) {
-            const prev = pts[i - 1];
-            const d = getDist(prev.lat, prev.lon, lat, lon);
-            cumDist += d;
-            if (ele > prev.ele) {
-              eleGain += ele - prev.ele;
-            }
-          }
-
-          if (ele > maxEle) maxEle = ele;
-          if (ele < minEle) minEle = ele;
-
-          pts.push({ lat, lon, ele, dist: cumDist });
-        }
-
-        setTrackPoints(pts);
-        setStats({
-          distance: Math.round(cumDist * 10) / 10,
-          maxEle: Math.round(maxEle),
-          minEle: Math.round(minEle),
-          eleGain: Math.round(eleGain),
-        });
-      } catch (err: unknown) {
-        console.error('GPX parse error:', err);
-        setError(err instanceof Error ? err.message : 'Failed to parse GPX file');
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchGPX();
-  }, [url]);
-
-  if (loading) {
+﻿"use client";
+import { useQuery } from "@tanstack/react-query";
+import { analyzeTrack, readGPX } from "@/lib/gpx";
+import { Button } from "@/components/ui/button";
+export function GPXViewer({ url, name }: { url: string; name: string }) {
+  const {
+    data: track,
+    isPending,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["gpx", url],
+    queryFn: async ({ signal }) => {
+      const r = await fetch(url, { signal });
+      if (!r.ok)
+        throw Error(
+          "The file could not be retrieved. Check that the attachment is available.",
+        );
+      return analyzeTrack(readGPX(await r.text()));
+    },
+  });
+  if (isPending)
     return (
-      <div className="flex flex-col items-center justify-center p-8 bg-[#e8e6dd] rounded-lg border border-stone-300 animate-pulse">
-        <RefreshCw className="size-6 animate-spin text-stone-600 mb-2" />
-        <span className="text-xs text-stone-600 font-mono">Parsing GPX telemetry for {name}...</span>
+      <p role="status" className="p-4 text-sm text-[var(--muted)]">
+        Reading GPX track…
+      </p>
+    );
+  if (isError || !track)
+    return (
+      <div role="alert" className="space-y-3 rounded border p-4">
+        <h3 className="text-sm font-semibold">Track unavailable</h3>
+        <p className="text-sm text-[var(--muted)]">{error?.message}</p>
+        <Button variant="outline" size="sm" onClick={() => refetch()}>
+          Retry track
+        </Button>
       </div>
     );
-  }
-
-  if (error || trackPoints.length === 0) {
-    return (
-      <div className="p-4 bg-red-100/50 rounded-lg border border-red-300 text-xs text-red-900 font-mono">
-        Failed to render GPX track: {error || 'Invalid GPX data structure'}
-      </div>
+  const width = 600,
+    height = 150,
+    range = (track.max ?? 0) - (track.min ?? 0) || 1;
+  const segments = new Map<number, string[]>();
+  track.profile.forEach((p) => {
+    if (p.ele == null) return;
+    const values = segments.get(p.segment) || [];
+    values.push(
+      `${(p.distance / (track.distance || 1)) * width},${height - 10 - ((p.ele - (track.min ?? 0)) / range) * (height - 20)}`,
     );
-  }
-
-  // Generate SVG polygon points for elevation profile
-  const width = 500;
-  const height = 140;
-  const eleRange = stats.maxEle - stats.minEle || 1;
-  const distRange = stats.distance || 1;
-
-  const pointsStr = trackPoints
-    .map((p) => {
-      const x = (p.dist / distRange) * width;
-      const y = height - ((p.ele - stats.minEle) / eleRange) * height * 0.85 - 10;
-      return `${x},${y}`;
-    })
-    .join(' ');
-
-  const areaStr = `0,${height} ${pointsStr} ${width},${height}`;
-
+    segments.set(p.segment, values);
+  });
   return (
-    <div className="bg-[#f1efe9] p-4 rounded-lg border border-stone-300 space-y-4 shadow-xs">
-      <div className="flex items-center justify-between border-b border-stone-300 pb-2">
-        <div className="flex items-center gap-2">
-          <MapIcon className="size-4 text-stone-700" />
-          <span className="text-xs font-bold font-mono text-stone-800">{name} Track Analysis</span>
-        </div>
-        <span className="text-[10px] bg-[#e8e6dd] px-2 py-0.5 rounded font-mono text-stone-600 border border-stone-300">GPX Telemetry</span>
-      </div>
-
-      {/* Stats Grid */}
-      <div className="grid grid-cols-4 gap-2 text-center">
-        <div className="bg-[#e8e6dd] p-2 rounded border border-stone-300">
-          <div className="text-[10px] text-stone-500 font-semibold uppercase">Distance</div>
-          <div className="text-sm font-bold font-mono text-stone-900 mt-0.5 flex items-center justify-center gap-1">
-            <Activity className="size-3.5 text-stone-600" />
-            <span>{stats.distance} km</span>
+    <div className="space-y-4 rounded-[var(--radius-md)] border bg-[var(--surface)] p-4 sm:p-5">
+      <h3 className="break-words text-sm font-semibold">{name}</h3>
+      <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+        {[
+          ["Distance", `${track.distance.toFixed(1)} km`],
+          [
+            "Ascent",
+            track.gain != null
+              ? `${Math.round(track.gain).toLocaleString()} m`
+              : "Unavailable",
+          ],
+          [
+            "Highest",
+            track.max != null
+              ? `${Math.round(track.max).toLocaleString()} m`
+              : "Unavailable",
+          ],
+          [
+            "Lowest",
+            track.min != null
+              ? `${Math.round(track.min).toLocaleString()} m`
+              : "Unavailable",
+          ],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs text-[var(--muted)]">{label}</dt>
+            <dd className="mt-1 font-medium tabular-nums">{value}</dd>
           </div>
-        </div>
-        <div className="bg-[#e8e6dd] p-2 rounded border border-stone-300">
-          <div className="text-[10px] text-stone-500 font-semibold uppercase">Elevation Gain</div>
-          <div className="text-sm font-bold font-mono text-stone-900 mt-0.5 flex items-center justify-center gap-1">
-            <TrendingUp className="size-3.5 text-emerald-800" />
-            <span>+{stats.eleGain} m</span>
-          </div>
-        </div>
-        <div className="bg-[#e8e6dd] p-2 rounded border border-stone-300">
-          <div className="text-[10px] text-stone-500 font-semibold uppercase">Max Altitude</div>
-          <div className="text-sm font-bold font-mono text-stone-900 mt-0.5">{stats.maxEle} m</div>
-        </div>
-        <div className="bg-[#e8e6dd] p-2 rounded border border-stone-300">
-          <div className="text-[10px] text-stone-500 font-semibold uppercase">Min Altitude</div>
-          <div className="text-sm font-bold font-mono text-stone-900 mt-0.5">{stats.minEle} m</div>
-        </div>
-      </div>
-
-      {/* SVG Elevation Profile */}
-      <div className="space-y-1">
-        <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Topographic Elevation Profile</div>
-        <div className="relative bg-[#e8e6dd] rounded border border-stone-300 p-2 overflow-hidden">
-          <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-32 overflow-visible">
-            <defs>
-              <linearGradient id="eleGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#44403c" stopOpacity="0.4" />
-                <stop offset="100%" stopColor="#44403c" stopOpacity="0.0" />
-              </linearGradient>
-            </defs>
-            {/* Grid lines */}
-            <line x1="0" y1={height * 0.25} x2={width} y2={height * 0.25} stroke="#d5d3c9" strokeDasharray="4,4" strokeWidth="1" />
-            <line x1="0" y1={height * 0.5} x2={width} y2={height * 0.5} stroke="#d5d3c9" strokeDasharray="4,4" strokeWidth="1" />
-            <line x1="0" y1={height * 0.75} x2={width} y2={height * 0.75} stroke="#d5d3c9" strokeDasharray="4,4" strokeWidth="1" />
-
-            {/* Elevation Area */}
-            <polygon points={areaStr} fill="url(#eleGrad)" />
-            {/* Elevation Line */}
-            <polyline points={pointsStr} fill="none" stroke="#292524" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        ))}
+      </dl>
+      {track.completeElevation ? (
+        <figure>
+          <figcaption className="mb-2 text-xs text-[var(--muted)]">
+            Elevation profile · metres over distance
+          </figcaption>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            role="img"
+            aria-label={`Elevation profile from ${track.min} to ${track.max} metres over ${track.distance.toFixed(1)} kilometres`}
+            className="h-36 w-full"
+          >
+            {[0.25, 0.5, 0.75].map((v) => (
+              <line
+                key={v}
+                x1="0"
+                x2={width}
+                y1={v * height}
+                y2={v * height}
+                stroke="var(--border)"
+              />
+            ))}
+            {Array.from(segments.entries()).map(([id, points]) => (
+              <polyline
+                key={id}
+                points={points.join(" ")}
+                fill="none"
+                stroke="var(--accent)"
+                strokeWidth="2.5"
+              />
+            ))}
           </svg>
-          <div className="absolute left-2 top-2 text-[10px] font-mono font-bold text-stone-700 bg-[#f1efe9]/80 px-1 rounded">
-            {stats.maxEle}m
+          <div className="flex justify-between text-xs text-[var(--muted)]">
+            <span>
+              0 km · {track.min}–{track.max} m
+            </span>
+            <span>{track.distance.toFixed(1)} km</span>
           </div>
-          <div className="absolute left-2 bottom-2 text-[10px] font-mono font-bold text-stone-700 bg-[#f1efe9]/80 px-1 rounded">
-            {stats.minEle}m
-          </div>
-          <div className="absolute right-2 bottom-2 text-[10px] font-mono font-bold text-stone-700 bg-[#f1efe9]/80 px-1 rounded">
-            {stats.distance}km
-          </div>
-        </div>
-      </div>
+        </figure>
+      ) : (
+        <p className="text-sm text-[var(--muted)]">
+          Elevation is missing from some or all track points. A complete profile
+          and ascent cannot be calculated.
+        </p>
+      )}
+      <p className="text-xs text-[var(--muted)]">
+        Approximate calculations from recorded track points. GPS noise can
+        affect distance and ascent.
+      </p>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient } from "@tanstack/react-query";
 
 export function makeQueryClient() {
   return new QueryClient({
@@ -16,10 +16,24 @@ export function makeQueryClient() {
 let browserQueryClient: QueryClient | undefined = undefined;
 
 export function getQueryClient() {
-  if (typeof window === 'undefined') {
+  if (typeof window === "undefined") {
     return makeQueryClient();
   } else {
     if (!browserQueryClient) browserQueryClient = makeQueryClient();
     return browserQueryClient;
   }
+}
+
+// Invalidate discovery data without refetching unrelated weather, GPX, or gear.
+export function invalidateDiscoveryQueries(client: QueryClient) {
+  return Promise.all(
+    [
+      ["discoveries"],
+      ["discoveries-search"],
+      ["active-dossier-map"],
+      ["discovery"],
+      ["nearby"],
+      ["exploration-stats"],
+    ].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
 }

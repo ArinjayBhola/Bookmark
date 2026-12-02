@@ -1,15 +1,28 @@
-'use server';
+"use server";
 
-import { db } from '@/db';
-import { discoveries, media, journalEntries } from '@/db/schema';
-import { Difficulty, FileType } from '@/db/enums';
-import { eq, and, or, ilike, gte, lte, desc, count } from 'drizzle-orm';
-import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
+import { db } from "@/db";
+import { discoveries, media, journalEntries } from "@/db/schema";
+import { Difficulty, FileType } from "@/db/enums";
+import {
+  eq,
+  and,
+  or,
+  ilike,
+  gte,
+  lte,
+  desc,
+  count,
+  notInArray,
+} from "drizzle-orm";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 
 export interface GetDiscoveriesParams {
   region?: string;
   search?: string;
-  bounds?: { _sw: { lat: number; lng: number }; _ne: { lat: number; lng: number } };
+  bounds?: {
+    _sw: { lat: number; lng: number };
+    _ne: { lat: number; lng: number };
+  };
 }
 
 export interface GetDiscoveriesPageParams extends GetDiscoveriesParams {
@@ -17,14 +30,18 @@ export interface GetDiscoveriesPageParams extends GetDiscoveriesParams {
   pageSize?: number;
 }
 
-function buildDiscoveryConditions({ region = 'ALL', search = '', bounds }: GetDiscoveriesParams) {
+function buildDiscoveryConditions({
+  region = "ALL",
+  search = "",
+  bounds,
+}: GetDiscoveriesParams) {
   const conditions = [];
 
-  if (region && region !== 'ALL') {
+  if (region && region !== "ALL") {
     conditions.push(eq(discoveries.region, region));
   }
 
-  if (search && search.trim() !== '') {
+  if (search && search.trim() !== "") {
     const searchTerm = `%${search.trim()}%`;
     conditions.push(
       or(
@@ -35,8 +52,8 @@ function buildDiscoveryConditions({ region = 'ALL', search = '', bounds }: GetDi
         ilike(discoveries.country, searchTerm),
         ilike(discoveries.routeNotes, searchTerm),
         ilike(discoveries.whySaved, searchTerm),
-        ilike(discoveries.expeditionDreams, searchTerm)
-      )
+        ilike(discoveries.expeditionDreams, searchTerm),
+      ),
     );
   }
 
@@ -46,8 +63,8 @@ function buildDiscoveryConditions({ region = 'ALL', search = '', bounds }: GetDi
         gte(discoveries.latitude, bounds._sw.lat),
         lte(discoveries.latitude, bounds._ne.lat),
         gte(discoveries.longitude, bounds._sw.lng),
-        lte(discoveries.longitude, bounds._ne.lng)
-      )
+        lte(discoveries.longitude, bounds._ne.lng),
+      ),
     );
   }
 
@@ -56,39 +73,14 @@ function buildDiscoveryConditions({ region = 'ALL', search = '', bounds }: GetDi
 
 const getDiscoveriesCached = unstable_cache(
   async (region: string, search: string, boundsStr: string) => {
-    const conditions = [];
-
-    if (region && region !== 'ALL') {
-      conditions.push(eq(discoveries.region, region));
-    }
-
-    if (search && search.trim() !== '') {
-      const searchTerm = `%${search.trim()}%`;
-      conditions.push(
-        or(
-          ilike(discoveries.name, searchTerm),
-          ilike(discoveries.localName, searchTerm),
-          ilike(discoveries.region, searchTerm),
-          ilike(discoveries.routeNotes, searchTerm),
-          ilike(discoveries.whySaved, searchTerm)
-        )
-      );
-    }
-
-    if (boundsStr !== 'NONE') {
-      const bounds = JSON.parse(boundsStr);
-      conditions.push(
-        and(
-          gte(discoveries.latitude, bounds._sw.lat),
-          lte(discoveries.latitude, bounds._ne.lat),
-          gte(discoveries.longitude, bounds._sw.lng),
-          lte(discoveries.longitude, bounds._ne.lng)
-        )
-      );
-    }
+    const where = buildDiscoveryConditions({
+      region,
+      search,
+      bounds: boundsStr === "NONE" ? undefined : JSON.parse(boundsStr),
+    });
 
     const results = await db.query.discoveries.findMany({
-      where: conditions.length > 0 ? and(...conditions) : undefined,
+      where,
       with: {
         media: true,
       },
@@ -97,36 +89,43 @@ const getDiscoveriesCached = unstable_cache(
 
     return results;
   },
-  ['discoveries-list-cache'],
-  { tags: ['discoveries'], revalidate: 3600 }
+  ["discoveries-list-cache"],
+  { tags: ["discoveries"], revalidate: 3600 },
 );
 
 export async function getDiscoveries(params: GetDiscoveriesParams = {}) {
-  const { region = 'ALL', search = '', bounds } = params;
-  const boundsStr = bounds ? JSON.stringify(bounds) : 'NONE';
+  const { region = "ALL", search = "", bounds } = params;
+  const boundsStr = bounds ? JSON.stringify(bounds) : "NONE";
 
   return await getDiscoveriesCached(region, search, boundsStr);
 }
 
-export async function getDiscoveriesPage(params: GetDiscoveriesPageParams = {}) {
-  const page = Math.max(1, params.page || 1);
-  const pageSize = Math.min(50, Math.max(5, params.pageSize || 12));
+export async function getDiscoveriesPage(
+  params: GetDiscoveriesPageParams = {},
+) {
+  const requestedPage = Number.isFinite(params.page)
+    ? Math.max(1, Math.floor(params.page || 1))
+    : 1;
+  const pageSize = Number.isFinite(params.pageSize)
+    ? Math.min(50, Math.max(5, Math.floor(params.pageSize || 12)))
+    : 12;
   const where = buildDiscoveryConditions(params);
-
-  const [items, totalRows] = await Promise.all([
-    db.query.discoveries.findMany({
-      where,
-      with: {
-        media: true,
-      },
-      orderBy: [desc(discoveries.createdAt)],
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    }),
-    db.select({ value: count() }).from(discoveries).where(where),
-  ]);
-
+  const totalRows = await db
+    .select({ value: count() })
+    .from(discoveries)
+    .where(where);
   const total = Number(totalRows[0]?.value || 0);
+  const page = Math.min(
+    requestedPage,
+    Math.max(1, Math.ceil(total / pageSize)),
+  );
+  const items = await db.query.discoveries.findMany({
+    where,
+    with: { media: true },
+    orderBy: [desc(discoveries.createdAt)],
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+  });
 
   return {
     items,
@@ -155,7 +154,7 @@ export async function getDiscoveryById(id: string) {
       return discovery;
     },
     [`discovery-detail-${id}`],
-    { tags: ['discoveries', `discovery-detail-${id}`], revalidate: 3600 }
+    { tags: ["discoveries", `discovery-detail-${id}`], revalidate: 3600 },
   );
 
   return await getCached();
@@ -164,14 +163,14 @@ export async function getDiscoveryById(id: string) {
 export async function createDiscovery(data: {
   name: string;
   localName?: string;
-  latitude?: number;
-  longitude?: number;
-  elevation?: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  elevation?: number | null;
   region?: string;
   state: string;
   country?: string;
   routeNotes?: string;
-  difficulty?: Difficulty;
+  difficulty?: Difficulty | null;
   technicality?: string;
   bestSeason?: string;
   waterSources?: string;
@@ -179,9 +178,9 @@ export async function createDiscovery(data: {
   permits?: string;
   riskNotes?: string;
   acclimatization?: string;
-  altitudeGain?: number;
+  altitudeGain?: number | null;
   crowdLevel?: string;
-  remotenessScore?: number;
+  remotenessScore?: number | null;
   whySaved?: string;
   expeditionDreams?: string;
   futureIdeas?: string;
@@ -189,31 +188,42 @@ export async function createDiscovery(data: {
   comparisons?: string;
   externalLinks?: string[];
   customInfo?: unknown;
-  media?: { name: string; fileType: FileType; url: string; key: string; size: number; mimeType: string }[];
+  media?: {
+    id?: string;
+    name: string;
+    fileType: FileType;
+    url: string;
+    key: string;
+    size: number;
+    mimeType: string;
+  }[];
 }) {
   const { media: mediaItems, ...fields } = data;
 
-  const [discovery] = await db.insert(discoveries).values({
-    ...fields,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  }).returning();
+  const [discovery] = await db
+    .insert(discoveries)
+    .values({
+      ...fields,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .returning();
 
   if (mediaItems && mediaItems.length > 0) {
     await db.insert(media).values(
       mediaItems.map((m) => ({
         ...m,
         discoveryId: discovery.id,
-      }))
+      })),
     );
   }
 
   const createdDiscovery = await getDiscoveryById(discovery.id);
 
-  revalidateTag('discoveries', { expire: 0 });
-  revalidateTag('exploration-stats', { expire: 0 });
-  revalidatePath('/');
-  revalidatePath('/tracking');
+  revalidateTag("discoveries", { expire: 0 });
+  revalidateTag("exploration-stats", { expire: 0 });
+  revalidatePath("/");
+  revalidatePath("/tracking");
   return createdDiscovery;
 }
 
@@ -222,14 +232,14 @@ export async function updateDiscovery(
   data: Partial<{
     name: string;
     localName?: string;
-    latitude: number;
-    longitude: number;
-    elevation?: number;
+    latitude: number | null;
+    longitude: number | null;
+    elevation?: number | null;
     region?: string;
     state?: string;
     country?: string;
     routeNotes?: string;
-    difficulty?: Difficulty;
+    difficulty?: Difficulty | null;
     technicality?: string;
     bestSeason?: string;
     waterSources?: string;
@@ -237,9 +247,9 @@ export async function updateDiscovery(
     permits?: string;
     riskNotes?: string;
     acclimatization?: string;
-    altitudeGain?: number;
+    altitudeGain?: number | null;
     crowdLevel?: string;
-    remotenessScore?: number;
+    remotenessScore?: number | null;
     whySaved?: string;
     expeditionDreams?: string;
     futureIdeas?: string;
@@ -247,19 +257,41 @@ export async function updateDiscovery(
     comparisons?: string;
     externalLinks?: string[];
     customInfo?: unknown;
-    media?: { name: string; fileType: FileType; url: string; key: string; size: number; mimeType: string }[];
-  }>
+    media?: {
+      id?: string;
+      name: string;
+      fileType: FileType;
+      url: string;
+      key: string;
+      size: number;
+      mimeType: string;
+    }[];
+  }>,
 ) {
   const { media: mediaItems, ...fields } = data;
 
-  await db.update(discoveries).set({ ...fields, updatedAt: new Date() }).where(eq(discoveries.id, id));
-
-  if (mediaItems) {
-    // Sync media list
-    await db.delete(media).where(eq(media.discoveryId, id));
-    if (mediaItems.length > 0) {
-      await db.insert(media).values(
-        mediaItems.map((m) => ({
+  await db.transaction(async (tx) => {
+    await tx
+      .update(discoveries)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(eq(discoveries.id, id));
+    if (mediaItems) {
+      const existing = await tx.query.media.findMany({
+        where: eq(media.discoveryId, id),
+      });
+      const owned = new Set(existing.map((m) => m.id));
+      const retained = mediaItems
+        .filter((m) => m.id && owned.has(m.id))
+        .map((m) => m.id!);
+      await tx
+        .delete(media)
+        .where(
+          retained.length
+            ? and(eq(media.discoveryId, id), notInArray(media.id, retained))
+            : eq(media.discoveryId, id),
+        );
+      for (const m of mediaItems) {
+        const values = {
           name: m.name,
           fileType: m.fileType,
           url: m.url,
@@ -267,18 +299,24 @@ export async function updateDiscovery(
           size: m.size,
           mimeType: m.mimeType,
           discoveryId: id,
-        }))
-      );
+        };
+        if (m.id && owned.has(m.id))
+          await tx
+            .update(media)
+            .set(values)
+            .where(and(eq(media.id, m.id), eq(media.discoveryId, id)));
+        else await tx.insert(media).values(values);
+      }
     }
-  }
+  });
 
-  revalidateTag('discoveries', { expire: 0 });
-  revalidateTag('discovery-detail', { expire: 0 });
+  revalidateTag("discoveries", { expire: 0 });
+  revalidateTag("discovery-detail", { expire: 0 });
   revalidateTag(`discovery-detail-${id}`, { expire: 0 });
-  revalidateTag('exploration-stats', { expire: 0 });
-  revalidatePath('/');
+  revalidateTag("exploration-stats", { expire: 0 });
+  revalidatePath("/");
   revalidatePath(`/dossier/${id}`);
-  revalidatePath('/tracking');
+  revalidatePath("/tracking");
 
   const updatedDiscovery = await getDiscoveryById(id);
   return updatedDiscovery;
@@ -287,11 +325,11 @@ export async function updateDiscovery(
 export async function deleteDiscovery(id: string) {
   await db.delete(discoveries).where(eq(discoveries.id, id));
 
-  revalidateTag('discoveries', { expire: 0 });
-  revalidateTag('discovery-detail', { expire: 0 });
-  revalidateTag('exploration-stats', { expire: 0 });
-  revalidatePath('/');
-  revalidatePath('/tracking');
+  revalidateTag("discoveries", { expire: 0 });
+  revalidateTag("discovery-detail", { expire: 0 });
+  revalidateTag("exploration-stats", { expire: 0 });
+  revalidatePath("/");
+  revalidatePath("/tracking");
   return true;
 }
 
@@ -350,27 +388,31 @@ const getExplorationStatsCached = unstable_cache(
       highestElevation,
     };
   },
-  ['exploration-stats-cache'],
-  { tags: ['discoveries', 'exploration-stats'], revalidate: 3600 }
+  ["exploration-stats-cache"],
+  { tags: ["discoveries", "exploration-stats"], revalidate: 3600 },
 );
 
 export async function getExplorationStats() {
   return await getExplorationStatsCached();
 }
 
+export async function addJournalEntry(
+  discoveryId: string,
+  data: { title: string; content: string },
+) {
+  const [entry] = await db
+    .insert(journalEntries)
+    .values({
+      discoveryId,
+      title: data.title,
+      content: data.content,
+      date: new Date(),
+    })
+    .returning();
 
-
-export async function addJournalEntry(discoveryId: string, data: { title: string; content: string }) {
-  const [entry] = await db.insert(journalEntries).values({
-    discoveryId,
-    title: data.title,
-    content: data.content,
-    date: new Date(),
-  }).returning();
-
-  revalidateTag('discoveries', { expire: 0 });
-  revalidateTag('discovery-detail', { expire: 0 });
+  revalidateTag("discoveries", { expire: 0 });
+  revalidateTag("discovery-detail", { expire: 0 });
+  revalidateTag(`discovery-detail-${discoveryId}`, { expire: 0 });
   revalidatePath(`/dossier/${discoveryId}`);
   return entry;
 }
-

@@ -1,124 +1,199 @@
-'use client';
-
-import * as React from 'react';
-import { addJournalEntry } from '@/app/actions/discovery';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Plus, BookOpen, ChevronDown, ChevronUp, Calendar } from 'lucide-react';
-
-interface JournalEntryItem {
+﻿"use client";
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { addJournalEntry } from "@/app/actions/discovery";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  useConfirmation,
+  useUnsavedNavigation,
+} from "@/components/confirmation-provider";
+import {
+  readDraft,
+  saveDraft,
+  clearDraft,
+  journalDraftKey,
+} from "@/lib/drafts";
+import { Plus } from "lucide-react";
+interface Entry {
   id: string;
   title: string;
   content: string;
   date?: Date | string;
   createdAt?: Date | string;
 }
-
-interface MarkdownJournalProps {
+export function MarkdownJournal({
+  discoveryId,
+  entries: initialEntries,
+}: {
   discoveryId: string;
-  entries: JournalEntryItem[];
-}
+  entries: Entry[];
+}) {
+  const draftKey = journalDraftKey(discoveryId);
 
-export function MarkdownJournal({ discoveryId, entries: initialEntries }: MarkdownJournalProps) {
-  const [entries, setEntries] = React.useState<JournalEntryItem[]>(initialEntries || []);
-  const [isAdding, setIsAdding] = React.useState(false);
-  const [title, setTitle] = React.useState('');
-  const [content, setContent] = React.useState('');
-  const [submitting, setSubmitting] = React.useState(false);
-  const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
-
-  const handleToggleCollapse = (id: string) => {
-    setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
+  const ask = useConfirmation();
+  const [entries, setEntries] = React.useState(initialEntries);
+  const [adding, setAdding] = React.useState(false);
+  const [title, setTitle] = React.useState("");
+  const [content, setContent] = React.useState("");
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const router = useRouter();
+  const client = useQueryClient();
+  React.useEffect(() => {
+    const draft = readDraft<{ title: string; content: string }>(draftKey);
+    if (!draft) return;
+    const timer = window.setTimeout(() => {
+      setTitle(draft.title);
+      setContent(draft.content);
+      setAdding(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [draftKey]);
+  const dirty = adding && !!(title || content);
+  const discardDraft = React.useCallback(
+    () => clearDraft(draftKey),
+    [draftKey],
+  );
+  useUnsavedNavigation(
+    dirty,
+    "Your unsaved journal entry will be discarded.",
+    discardDraft,
+  );
+  React.useEffect(() => {
+    if (adding) saveDraft(draftKey, { title, content });
+  }, [adding, draftKey, title, content]);
+  const cancel = async () => {
+    if (
+      dirty &&
+      !(await ask({
+        title: "Discard this entry?",
+        description: "Your unsaved journal entry will be discarded.",
+      }))
+    )
+      return;
+    clearDraft(draftKey);
+    setAdding(false);
+    setTitle("");
+    setContent("");
   };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title || !content) return;
-
-    setSubmitting(true);
+    if (pending || !title.trim() || !content.trim()) return;
+    setPending(true);
+    setError("");
     try {
-      const newEntry = await addJournalEntry(discoveryId, { title, content });
-      setEntries([newEntry, ...entries]);
-      setTitle('');
-      setContent('');
-      setIsAdding(false);
-    } catch (error) {
-      console.error('Journal error:', error);
-      alert('Failed to add journal entry');
+      const entry = await addJournalEntry(discoveryId, {
+        title: title.trim(),
+        content,
+      });
+      clearDraft(draftKey);
+      setEntries((v) => [entry, ...v]);
+      setTitle("");
+      setContent("");
+      setAdding(false);
+      client.invalidateQueries({
+        queryKey: ["active-dossier-map", discoveryId],
+      });
+      router.refresh();
+    } catch {
+      setError(
+        "Could not save your entry. Your writing is still here; try again.",
+      );
     } finally {
-      setSubmitting(false);
+      setPending(false);
     }
-  };
-
+  }
   return (
-    <div className="space-y-4 pt-2">
-      <div className="flex items-center justify-between border-b border-stone-300 pb-2">
-        <div className="flex items-center gap-2">
-          <BookOpen className="size-4 text-stone-700" />
-          <h3 className="text-sm font-bold font-serif text-stone-900">Expedition Field Journals</h3>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => setIsAdding(!isAdding)}>
-          <Plus className="size-4 mr-1" /> {isAdding ? 'Cancel' : 'New Entry'}
-        </Button>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-[var(--muted)]">
+          Observations and reflections, in your own words.
+        </p>
+        {!adding ? (
+          <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+            <Plus />
+            New entry
+          </Button>
+        ) : null}
       </div>
-
-      {isAdding && (
-        <form onSubmit={handleSubmit} className="bg-[#f1efe9] p-4 rounded-lg border border-stone-300 space-y-3 shadow-xs">
-          <div className="text-xs font-semibold text-stone-700">Add Field Journal Entry</div>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Entry Title e.g. Acclimatization Rotation 1" required />
-          <Textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="Write expedition notes in markdown... e.g. Left camp at 0400. Weather clear but high wind shear on the upper ridge."
-            rows={5}
-            required
-          />
+      {adding ? (
+        <form
+          onSubmit={submit}
+          className="space-y-4 rounded-[var(--radius-md)] border bg-[var(--surface)] p-5"
+        >
+          <label className="atlas-field">
+            <span>Entry title</span>
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+              autoFocus
+              maxLength={300}
+            />
+          </label>
+          <label className="atlas-field">
+            <span>Journal entry</span>
+            <Textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              required
+              rows={9}
+              placeholder="Write your field notes…"
+              className="text-base leading-7"
+            />
+          </label>
+          <p className="text-xs text-[var(--muted)]">
+            Plain text. Line breaks and spacing are preserved.
+          </p>
+          {error ? (
+            <p role="alert" className="text-sm text-[var(--danger)]">
+              {error}
+            </p>
+          ) : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setIsAdding(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={cancel}
+            >
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={submitting}>
-              {submitting ? 'Saving...' : 'Commit Entry'}
+            <Button
+              type="submit"
+              disabled={pending || !title.trim() || !content.trim()}
+            >
+              {pending ? "Saving…" : "Save entry"}
             </Button>
           </div>
         </form>
-      )}
-
-      {entries.length === 0 ? (
-        <div className="text-xs text-stone-500 italic text-center py-6 bg-[#e8e6dd]/50 rounded border border-stone-300">
-          No field journals logged for this location yet. Click &quot;New Entry&quot; to start recording.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {entries.map((entry) => {
-            const isCollapsed = collapsed[entry.id];
-            return (
-              <div key={entry.id} className="bg-[#f1efe9] rounded-lg border border-stone-300 overflow-hidden shadow-xs transition-colors">
-                <div
-                  className="flex items-center justify-between p-3 bg-[#e8e6dd] cursor-pointer select-none hover:bg-stone-300/70"
-                  onClick={() => handleToggleCollapse(entry.id)}
-                >
-                  <div className="flex items-center gap-3 truncate pr-2">
-                    <Calendar className="size-4 text-stone-600 shrink-0" />
-                    <span className="text-xs font-bold font-serif text-stone-900 truncate">{entry.title}</span>
-                    <span className="text-[10px] font-mono text-stone-500 shrink-0">
-                      {new Date(entry.date || entry.createdAt || new Date()).toLocaleDateString()}
-                    </span>
-                  </div>
-                  {isCollapsed ? <ChevronDown className="size-4 text-stone-600" /> : <ChevronUp className="size-4 text-stone-600" />}
-                </div>
-
-                {!isCollapsed && (
-                  <div className="p-4 text-xs text-stone-800 font-sans leading-relaxed whitespace-pre-wrap border-t border-stone-300 bg-[#f6f5f2]">
-                    {entry.content}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      ) : null}
+      {!entries.length && !adding ? (
+        <p className="border-l-2 py-2 pl-4 text-sm text-[var(--muted)]">
+          No entries yet. Record your research or notes from the trail.
+        </p>
+      ) : null}
+      <div className="divide-y">
+        {entries.map((e) => (
+          <details key={e.id} open className="py-5">
+            <summary className="break-words font-semibold">
+              {e.title}
+              <time className="mt-1 block text-xs font-normal text-[var(--muted)]">
+                {e.date || e.createdAt
+                  ? new Date(e.date || e.createdAt!).toLocaleDateString(
+                      undefined,
+                      { year: "numeric", month: "short", day: "numeric" },
+                    )
+                  : "Date not recorded"}
+              </time>
+            </summary>
+            <p className="atlas-note mt-4">{e.content}</p>
+          </details>
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+﻿# Terrain Vault
 
-## Getting Started
+A personal mountain discovery and expedition research archive. The interface is a light-only field atlas built with Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Radix primitives, and TanStack Query. PostgreSQL is accessed through Drizzle; the existing Prisma packages are not the active data layer.
 
-First, run the development server:
+## Local review
 
-```bash
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. The existing `.env` supplies local configuration. No database reset, migration, or seed is needed for this redesign.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- `/`: Explore — synchronized place directory and map, mobile map/list views, selection previews.
+- `/tracking`: Archive — server search and pagination, with `search`, `region`, and `page` query parameters.
+- `/dossier/[id]`: the complete discovery workspace, including research, logistics, journals, packing, weather, GPX analysis, and attachments.
+- `/home`: personal tool launcher with the existing external destinations.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Search: Ctrl/Cmd+K. Add discovery: Ctrl/Cmd+I. Alt+M opens Explore; Alt+T opens Archive. Global shortcuts leave editable fields alone.
 
-## Learn More
+## Integrations
 
-To learn more about Next.js, take a look at the following resources:
+Configure `DATABASE_URL`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and optionally `R2_BUCKET_NAME` in `.env`. Keep database and storage credentials server-side. Maps need the provider APIs enabled for the configured key, including 3D terrain where supported.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Weather uses Open-Meteo through `/api/weather`. Geographic autofill uses Nominatim and only fills empty geography fields; manual entry is always available. Saved geographic choices remain in browser storage under the existing keys.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Uploads use `/api/upload`; private R2 attachments use `/api/media`. Missing storage configuration produces an error instead of substituting demonstration media. Removing attachment records or deleting a discovery leaves the physical storage objects in place. There is no application authentication; the redesign does not add or imply an access-control system.
 
-## Deploy on Vercel
+GPX requires track segments containing track points. Route-only and waypoint-only files are unsupported. Distance and elevation gain are approximate; missing elevation does not become zero elevation. The weather indicator is an experimental heuristic, not an official avalanche bulletin or a mountain safety assessment. Journals preserve plain text, without Markdown rendering.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Validation
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```sh
+npm run lint
+npx tsc --noEmit
+node --import tsx --test tests/atlas.test.ts
+npm run build
+```
+
+Do not run persistence tests against the personal database. Use an isolated database and disposable storage prefix before exercising create, update, journal, packing, and upload/readback end to end.

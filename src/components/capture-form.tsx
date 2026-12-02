@@ -1,17 +1,34 @@
-'use client';
+"use client";
 
-import * as React from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
-import { FileType } from '@/db/enums';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Button } from '@/components/ui/button';
-import { createDiscovery, updateDiscovery } from '@/app/actions/discovery';
-import { Loader2, Upload, Plus, Trash2, ExternalLink, MapPin, Flag, Settings, FolderPlus } from 'lucide-react';
-import Image from 'next/image';
+import * as React from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  discoverySchema,
+  type DiscoveryFormValues,
+} from "@/lib/discovery-form";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { FileType } from "@/db/enums";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { createDiscovery, updateDiscovery } from "@/app/actions/discovery";
+import { Loader2, Upload, Plus, Trash2, ExternalLink } from "lucide-react";
+import { getMediaUrl } from "@/lib/media";
+import { useUnsavedNavigation } from "@/components/confirmation-provider";
+import {
+  readDraft,
+  saveDraft,
+  clearDraft,
+  captureDraftKey,
+} from "@/lib/drafts";
+import { readGPX } from "@/lib/gpx";
 
 interface SearchableManageSelectProps {
   storageKey: string;
@@ -26,259 +43,130 @@ interface SearchableManageSelectProps {
 
 function SearchableManageSelect({
   storageKey,
-  defaultOptions,
   value,
   onChange,
   placeholder,
-  searchPlaceholder,
-  addLabel,
-  required,
+  defaultOptions,
 }: SearchableManageSelectProps) {
-  const [isOpen, setIsOpen] = React.useState(false);
   const [options, setOptions] = React.useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem(storageKey);
-        if (saved) {
-          return JSON.parse(saved);
-        }
-        localStorage.setItem(storageKey, JSON.stringify(defaultOptions));
-        return defaultOptions;
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return defaultOptions;
-  });
-  const [search, setSearch] = React.useState('');
-  const dropdownRef = React.useRef<HTMLDivElement>(null);
-
-  // Modal states
-  const [showAddModal, setShowAddModal] = React.useState(false);
-  const [newItemName, setNewItemName] = React.useState('');
-  const [itemToDelete, setItemToDelete] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (showAddModal || itemToDelete) return;
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showAddModal, itemToDelete]);
-
-  const saveOptions = (newOpts: string[]) => {
-    setOptions(newOpts);
+    if (typeof window === "undefined") return defaultOptions;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(newOpts));
-    } catch (e) {
-      console.error(e);
+      const stored = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      return Array.isArray(stored)
+        ? stored.filter((v): v is string => typeof v === "string")
+        : defaultOptions;
+    } catch {
+      return defaultOptions;
+    }
+  });
+  const [creating, setCreating] = React.useState(false);
+  const [draft, setDraft] = React.useState("");
+  const choices = Array.from(new Set([...options, ...(value ? [value] : [])]));
+  const save = (next: string[]) => {
+    setOptions(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      /* Storage may be unavailable. */
     }
   };
-
-  const confirmAdd = () => {
-    if (newItemName && newItemName.trim()) {
-      const clean = newItemName.trim();
-      if (!options.includes(clean)) {
-        const nextOpts = [...options, clean];
-        saveOptions(nextOpts);
-      }
-      onChange(clean);
-      setIsOpen(false);
-      setSearch('');
-      setNewItemName('');
-      setShowAddModal(false);
-    }
-  };
-
-  const confirmDelete = () => {
-    if (itemToDelete) {
-      const nextOpts = options.filter((o) => o !== itemToDelete);
-      saveOptions(nextOpts);
-      if (value === itemToDelete) {
-        onChange('');
-      }
-      setItemToDelete(null);
-    }
-  };
-
-  const filtered = options.filter((o) => o.toLowerCase().includes(search.toLowerCase()));
-
   return (
-    <div className="relative font-sans" ref={dropdownRef}>
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between px-3 py-2 bg-white border ${required && !value ? 'border-red-300' : 'border-zinc-200'} rounded-xl text-xs font-medium text-left shadow-xs hover:border-zinc-300 focus:outline-none`}
+    <div>
+      <Select
+        value={value || ""}
+        onValueChange={(v) => {
+          if (!v) return;
+          if (v === "__clear__") {
+            onChange("");
+            return;
+          }
+          if (v === "__new__") {
+            setCreating(true);
+            setDraft("");
+          } else onChange(v);
+        }}
       >
-        <span className={value ? 'text-zinc-900 font-bold' : 'text-zinc-400'}>
-          {value || placeholder}
-        </span>
-        <span className="text-zinc-400 text-[10px]">▼</span>
-      </button>
-
-      {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-white border border-zinc-200 rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-72 animate-fade-in">
-          {/* Search Bar */}
-          <div className="p-2 border-b border-zinc-100 flex items-center gap-2 bg-zinc-50/50">
-            <span className="text-zinc-400 text-xs pl-1">🔍</span>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={searchPlaceholder}
-              className="w-full bg-transparent border-none text-xs text-zinc-800 placeholder-zinc-400 focus:outline-none"
-              autoFocus
-            />
-          </div>
-
-          {/* Options List */}
-          <div className="overflow-y-auto flex-1 divide-y divide-zinc-50 max-h-48 scrollbar-thin scrollbar-thumb-zinc-200">
-            {filtered.length === 0 ? (
-              <div className="p-3 text-xs text-zinc-400 text-center italic">
-                {options.length === 0 ? 'No saved items yet. Click below to add.' : 'No matches found'}
-              </div>
-            ) : (
-              filtered.map((opt) => (
-                <div
-                  key={opt}
-                  onClick={() => {
-                    onChange(opt);
-                    setIsOpen(false);
-                    setSearch('');
-                  }}
-                  className={`flex items-center justify-between p-3 text-xs cursor-pointer transition-colors ${value === opt ? 'bg-sky-50/50 text-sky-700 font-bold' : 'hover:bg-zinc-50 text-zinc-800'}`}
-                >
-                  <span className="truncate pr-2">{opt}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsOpen(false);
-                      setItemToDelete(opt);
-                    }}
-                    className="text-zinc-400 hover:text-red-600 p-1 rounded transition-colors"
-                    title="Delete option"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Add New Footer */}
-          <div className="p-2 border-t border-zinc-100 bg-zinc-50/50">
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpen(false);
-                setShowAddModal(true);
-              }}
-              className="w-full flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-sky-600 hover:text-sky-700 hover:bg-sky-50 rounded-xl transition-colors left-0"
-            >
-              <Plus className="size-3.5" />
-              <span>{addLabel}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Add Modal */}
-      <Dialog open={showAddModal} onOpenChange={setShowAddModal}>
-        <DialogContent className="max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-zinc-100 space-y-4 font-sans z-[9999]">
-          <DialogHeader>
-            <DialogTitle className="text-sm font-bold text-zinc-900">{addLabel}</DialogTitle>
-            <DialogDescription className="sr-only">Enter name for new {addLabel}</DialogDescription>
-          </DialogHeader>
+        <SelectTrigger aria-label={placeholder}>
+          <SelectValue
+            placeholder={`Choose ${placeholder.replace(" *", "").toLowerCase()}`}
+          />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((o) => (
+            <SelectItem key={o} value={o}>
+              {o}
+            </SelectItem>
+          ))}
+          {value ? (
+            <SelectItem value="__clear__">Clear selection</SelectItem>
+          ) : null}
+          <SelectItem value="__new__">+ Add a new location</SelectItem>
+        </SelectContent>
+      </Select>
+      {creating ? (
+        <div className="mt-2 space-y-2 rounded border bg-[var(--background)] p-3">
           <Input
-            value={newItemName}
-            onChange={(e) => setNewItemName(e.target.value)}
-            placeholder="Enter name..."
-            className="rounded-xl border-zinc-200 font-medium text-xs"
             autoFocus
+            aria-label={`New ${placeholder}`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Type a location"
             onKeyDown={(e) => {
-              if (e.key === 'Enter') confirmAdd();
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (draft.trim()) {
+                  save([...new Set([...options, draft.trim()])]);
+                  onChange(draft.trim());
+                  setCreating(false);
+                }
+              }
             }}
           />
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex gap-2">
             <Button
               type="button"
-              variant="outline"
-              onClick={() => setShowAddModal(false)}
-              className="rounded-xl font-bold text-xs px-4 py-2 h-auto"
+              size="sm"
+              disabled={!draft.trim()}
+              onClick={() => {
+                save([...new Set([...options, draft.trim()])]);
+                onChange(draft.trim());
+                setCreating(false);
+              }}
+            >
+              Use location
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setCreating(false)}
             >
               Cancel
             </Button>
-            <Button
-              type="button"
-              onClick={confirmAdd}
-              className="rounded-xl font-bold text-xs px-5 py-2 h-auto bg-zinc-900 hover:bg-zinc-800 text-white"
-            >
-              Save
-            </Button>
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirm Modal */}
-      <Dialog open={!!itemToDelete} onOpenChange={(open) => !open && setItemToDelete(null)}>
-        <DialogContent className="max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-zinc-100 space-y-4 font-sans z-[9999]">
-          <DialogHeader>
-            <DialogTitle className="text-sm font-bold text-zinc-900">Confirm Deletion</DialogTitle>
-            <DialogDescription className="sr-only">Confirm deletion of {itemToDelete}</DialogDescription>
-          </DialogHeader>
-          <p className="text-xs text-zinc-600 leading-relaxed">
-            Are you sure you want to remove <span className="font-bold text-zinc-900">&quot;{itemToDelete}&quot;</span> from your saved list?
-          </p>
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setItemToDelete(null)}
-              className="rounded-xl font-bold text-xs px-4 py-2 h-auto"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={confirmDelete}
-              className="rounded-xl font-bold text-xs px-5 py-2 h-auto bg-red-600 hover:bg-red-700 text-white shadow-sm"
-            >
-              Delete
-            </Button>
+        </div>
+      ) : null}
+      {options.length > 0 ? (
+        <details className="mt-2 text-xs font-normal text-[var(--muted)]">
+          <summary>Manage saved choices</summary>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {options.map((o) => (
+              <button
+                type="button"
+                key={o}
+                onClick={() => save(options.filter((v) => v !== o))}
+                aria-label={`Remove saved choice ${o}`}
+                className="rounded border px-2 py-1"
+              >
+                {o} ×
+              </button>
+            ))}
           </div>
-        </DialogContent>
-      </Dialog>
+        </details>
+      ) : null}
     </div>
   );
 }
-
-const discoverySchema = z.object({
-  name: z.string().min(1, 'Place name is required'),
-  localName: z.string().optional(),
-  latitude: z.coerce.number().min(-90).max(90).optional(),
-  longitude: z.coerce.number().min(-180).max(180).optional(),
-  elevation: z.coerce.number().optional(),
-  region: z.string().optional(),
-  state: z.string().min(1, 'State is required'),
-  country: z.string().optional(),
-
-  whySaved: z.string().optional(),
-  expeditionDreams: z.string().optional(),
-  bestSeason: z.string().optional(),
-  futureIdeas: z.string().optional(),
-  emotionalNotes: z.string().optional(),
-  comparisons: z.string().optional(),
-
-  externalLinks: z.array(z.string()).optional(),
-  customInfo: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
-});
-
-type DiscoveryFormValues = z.infer<typeof discoverySchema>;
-
 interface MediaItem {
   name: string;
   fileType: FileType;
@@ -313,72 +201,167 @@ interface CaptureFormProps {
   };
   onSuccess: (discovery: { id: string }) => void;
   onCancel: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function CaptureForm({ initialData, onSuccess, onCancel }: CaptureFormProps) {
+export function CaptureForm({
+  initialData,
+  onSuccess,
+  onCancel,
+  onDirtyChange,
+}: CaptureFormProps) {
+  const draftKey = captureDraftKey(initialData?.id);
+  const [storedDraft] = React.useState(() =>
+    readDraft<{
+      values: Partial<DiscoveryFormValues>;
+      mediaList: MediaItem[];
+      linksList: string[];
+      customInfoList: Array<{ label: string; value: string }>;
+      newLink: string;
+    }>(draftKey),
+  );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [uploadingMedia, setUploadingMedia] = React.useState(false);
-  const [mediaList, setMediaList] = React.useState<MediaItem[]>(initialData?.media || []);
-  const [linksList, setLinksList] = React.useState<string[]>(initialData?.externalLinks || []);
-  const [customInfoList, setCustomInfoList] = React.useState<Array<{ label: string; value: string }>>(Array.isArray(initialData?.customInfo) ? (initialData.customInfo as Array<{ label: string; value: string }>) : []);
-  const [newLink, setNewLink] = React.useState('');
+  const [mediaList, setMediaList] = React.useState<MediaItem[]>(
+    storedDraft?.mediaList || initialData?.media || [],
+  );
+  const [linksList, setLinksList] = React.useState<string[]>(
+    storedDraft?.linksList || initialData?.externalLinks || [],
+  );
+  const [customInfoList, setCustomInfoList] = React.useState<
+    Array<{ label: string; value: string }>
+  >(
+    storedDraft?.customInfoList ||
+      (Array.isArray(initialData?.customInfo)
+        ? (initialData.customInfo as Array<{ label: string; value: string }>)
+        : []),
+  );
+  const [newLink, setNewLink] = React.useState(storedDraft?.newLink || "");
   const [isAutofilling, setIsAutofilling] = React.useState(false);
   const [autofillModal, setAutofillModal] = React.useState<{
     isOpen: boolean;
     title: string;
     description: string;
-    type: 'success' | 'error' | 'info';
+    type: "success" | "error" | "info";
   }>({
     isOpen: false,
-    title: '',
-    description: '',
-    type: 'info',
+    title: "",
+    description: "",
+    type: "info",
   });
 
   const form = useForm<DiscoveryFormValues>({
-    resolver: zodResolver(discoverySchema) as unknown as import('react-hook-form').Resolver<DiscoveryFormValues>,
-    defaultValues: (initialData as DiscoveryFormValues) || {
-      name: '',
-      localName: '',
-      latitude: undefined,
-      longitude: undefined,
-      elevation: undefined,
-      region: '',
-      state: '',
-      country: '',
-      bestSeason: '',
-    },
+    resolver: zodResolver(
+      discoverySchema,
+    ) as unknown as import("react-hook-form").Resolver<DiscoveryFormValues>,
+    defaultValues: storedDraft?.values ||
+      (initialData as DiscoveryFormValues) || {
+        name: "",
+        localName: "",
+        latitude: undefined,
+        longitude: undefined,
+        elevation: undefined,
+        region: "",
+        state: "",
+        country: "",
+        bestSeason: "",
+      },
   });
 
   React.useEffect(() => {
     if (initialData) {
       form.reset({
-        name: initialData.name || '',
-        localName: initialData.localName || '',
+        ...Object.fromEntries(
+          [
+            "routeNotes",
+            "technicality",
+            "waterSources",
+            "campsites",
+            "permits",
+            "riskNotes",
+            "acclimatization",
+            "crowdLevel",
+          ].map((k) => [k, initialData[k] || ""]),
+        ),
+        difficulty: (initialData.difficulty ||
+          undefined) as DiscoveryFormValues["difficulty"],
+        altitudeGain: (initialData.altitudeGain as number) ?? undefined,
+        remotenessScore: (initialData.remotenessScore as number) ?? undefined,
+        name: initialData.name || "",
+        localName: initialData.localName || "",
         latitude: initialData.latitude ?? undefined,
         longitude: initialData.longitude ?? undefined,
         elevation: initialData.elevation ?? undefined,
-        region: initialData.region || '',
-        state: initialData.state || '',
-        country: initialData.country || '',
-        bestSeason: initialData.bestSeason || '',
-        whySaved: initialData.whySaved || '',
-        expeditionDreams: initialData.expeditionDreams || '',
-        futureIdeas: initialData.futureIdeas || '',
-        emotionalNotes: initialData.emotionalNotes || '',
-        comparisons: initialData.comparisons || '',
+        region: initialData.region || "",
+        state: initialData.state || "",
+        country: initialData.country || "",
+        bestSeason: initialData.bestSeason || "",
+        whySaved: initialData.whySaved || "",
+        expeditionDreams: initialData.expeditionDreams || "",
+        futureIdeas: initialData.futureIdeas || "",
+        emotionalNotes: initialData.emotionalNotes || "",
+        comparisons: initialData.comparisons || "",
+        ...storedDraft?.values,
       });
     }
-  }, [initialData, form]);
+  }, [initialData, form, storedDraft]);
 
-  const watchedState = useWatch({ control: form.control, name: 'state' });
-  const watchedRegion = useWatch({ control: form.control, name: 'region' });
-  const watchedCountry = useWatch({ control: form.control, name: 'country' });
+  const dirty =
+    !!storedDraft ||
+    !!newLink.trim() ||
+    form.formState.isDirty ||
+    JSON.stringify(mediaList) !== JSON.stringify(initialData?.media || []) ||
+    JSON.stringify(linksList) !==
+      JSON.stringify(initialData?.externalLinks || []) ||
+    JSON.stringify(customInfoList) !==
+      JSON.stringify(initialData?.customInfo || []);
+  React.useEffect(() => {
+    onDirtyChange?.(dirty || uploadingMedia || isSubmitting);
+  }, [dirty, uploadingMedia, isSubmitting, onDirtyChange]);
+  const discardDraft = React.useCallback(
+    () => clearDraft(draftKey),
+    [draftKey],
+  );
+  useUnsavedNavigation(
+    dirty,
+    "Your unsaved discovery details will be discarded.",
+    discardDraft,
+  );
+  const draftValues = useWatch({ control: form.control });
+  React.useEffect(() => {
+    if (dirty)
+      saveDraft(draftKey, {
+        values: draftValues,
+        mediaList,
+        linksList,
+        customInfoList,
+        newLink,
+      });
+  }, [
+    dirty,
+    draftKey,
+    draftValues,
+    mediaList,
+    linksList,
+    customInfoList,
+    newLink,
+  ]);
+
+  const watchedState = useWatch({ control: form.control, name: "state" });
+  const watchedRegion = useWatch({ control: form.control, name: "region" });
+  const watchedCountry = useWatch({ control: form.control, name: "country" });
 
   const handleAddLink = () => {
-    if (newLink && newLink.trim() !== '') {
+    if (newLink && /^https?:\/\//i.test(newLink.trim())) {
       setLinksList([...linksList, newLink.trim()]);
-      setNewLink('');
+      setNewLink("");
+    } else {
+      setAutofillModal({
+        isOpen: true,
+        title: "Use a complete web address",
+        description: "Start your reference link with https:// or http://.",
+        type: "error",
+      });
     }
   };
 
@@ -387,13 +370,17 @@ export function CaptureForm({ initialData, onSuccess, onCancel }: CaptureFormPro
   };
 
   const handleAddCustomInfo = () => {
-    setCustomInfoList([...customInfoList, { label: '', value: '' }]);
+    setCustomInfoList([...customInfoList, { label: "", value: "" }]);
   };
 
-  const handleUpdateCustomInfo = (index: number, field: 'label' | 'value', val: string) => {
-    const updated = [...customInfoList];
-    updated[index][field] = val;
-    setCustomInfoList(updated);
+  const handleUpdateCustomInfo = (
+    index: number,
+    field: "label" | "value",
+    val: string,
+  ) => {
+    setCustomInfoList((items) =>
+      items.map((item, i) => (i === index ? { ...item, [field]: val } : item)),
+    );
   };
 
   const handleRemoveCustomInfo = (index: number) => {
@@ -403,72 +390,94 @@ export function CaptureForm({ initialData, onSuccess, onCancel }: CaptureFormPro
   const triggerReverseGeocoding = async (lat: number, lon: number) => {
     setIsAutofilling(true);
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10`, {
-        headers: {
-          'Accept-Language': 'en',
-          'User-Agent': 'TerrainVault/1.0',
-        }
-      });
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10`,
+        {
+          headers: {
+            "Accept-Language": "en",
+          },
+          signal: AbortSignal.timeout(10000),
+        },
+      );
       if (res.ok) {
         const data = await res.json();
+        if (
+          Number(form.getValues("latitude")) !== lat ||
+          Number(form.getValues("longitude")) !== lon
+        )
+          return;
         if (data && data.address) {
           const addr = data.address;
-          const country = addr.country || '';
-          const state = addr.state || addr.province || addr.region || '';
-          const region = addr.county || addr.suburb || addr.city || addr.municipality || '';
-          
+          const country = addr.country || "";
+          const state = addr.state || addr.province || addr.region || "";
+          const region =
+            addr.county || addr.suburb || addr.city || addr.municipality || "";
+
           let filledAny = false;
-          if (country && !form.getValues('country')) {
-            form.setValue('country', country, { shouldValidate: true });
+          if (country && !form.getValues("country")) {
+            form.setValue("country", country, {
+              shouldValidate: true,
+              shouldDirty: true,
+            });
             filledAny = true;
           }
-          if (state && !form.getValues('state')) {
-            form.setValue('state', state, { shouldValidate: true });
+          if (state && !form.getValues("state")) {
+            form.setValue("state", state, {
+              shouldValidate: true,
+              shouldDirty: true,
+            });
             filledAny = true;
           }
-          if (region && !form.getValues('region')) {
-            form.setValue('region', region, { shouldValidate: true });
+          if (region && !form.getValues("region")) {
+            form.setValue("region", region, {
+              shouldValidate: true,
+              shouldDirty: true,
+            });
             filledAny = true;
           }
 
           if (filledAny) {
             setAutofillModal({
               isOpen: true,
-              title: 'Autofill Success',
-              description: `Location details successfully retrieved:\n• Country: ${country || 'N/A'}\n• State: ${state || 'N/A'}\n• Region: ${region || 'N/A'}`,
-              type: 'success',
+              title: "Autofill Success",
+              description: `Location details successfully retrieved:\n• Country: ${country || "N/A"}\n• State: ${state || "N/A"}\n• Region: ${region || "N/A"}`,
+              type: "success",
             });
           } else {
             setAutofillModal({
               isOpen: true,
-              title: 'No New Information',
-              description: 'Coordinates resolved, but the fields (Country, State, Region) are already populated or have no new details.',
-              type: 'info',
+              title: "No New Information",
+              description:
+                "Coordinates resolved, but the fields (Country, State, Region) are already populated or have no new details.",
+              type: "info",
             });
           }
         } else {
           setAutofillModal({
             isOpen: true,
-            title: 'No Location Found',
-            description: 'Could not find any location details for the specified coordinates.',
-            type: 'error',
+            title: "No Location Found",
+            description:
+              "Could not find any location details for the specified coordinates.",
+            type: "error",
           });
         }
       } else {
         setAutofillModal({
           isOpen: true,
-          title: 'Autofill Error',
-          description: 'Failed to retrieve location details from reverse geocoding service.',
-          type: 'error',
+          title: "Autofill Error",
+          description:
+            "Failed to retrieve location details from reverse geocoding service.",
+          type: "error",
         });
       }
     } catch (err) {
-      console.error('Reverse geocoding error:', err);
+      console.error("Reverse geocoding error:", err);
       setAutofillModal({
         isOpen: true,
-        title: 'Network Error',
-        description: 'A network error occurred while resolving coordinates. Please try again later.',
-        type: 'error',
+        title: "Network Error",
+        description:
+          "A network error occurred while resolving coordinates. Please try again later.",
+        type: "error",
       });
     } finally {
       setIsAutofilling(false);
@@ -479,111 +488,125 @@ export function CaptureForm({ initialData, onSuccess, onCancel }: CaptureFormPro
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setAutofillModal((v) => ({ ...v, isOpen: false }));
     setUploadingMedia(true);
     try {
       let fileType: FileType = FileType.DOCUMENT;
-      let folder = 'documents';
-      if (file.type.startsWith('image/')) {
+      let folder = "documents";
+      if (file.type.startsWith("image/")) {
         fileType = FileType.IMAGE;
-        folder = 'images';
-      } else if (file.type.startsWith('video/')) {
+        folder = "images";
+      } else if (file.type.startsWith("video/")) {
         fileType = FileType.VIDEO;
-        folder = 'videos';
-      } else if (file.name.endsWith('.gpx')) {
+        folder = "videos";
+      } else if (file.name.toLowerCase().endsWith(".gpx")) {
         fileType = FileType.GPX;
-        folder = 'gpx';
+        folder = "gpx";
 
-        // Direct GPX extraction: parse coordinate data client-side immediately
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const text = event.target?.result as string;
-          if (text) {
-            try {
-              const parser = new DOMParser();
-              const xml = parser.parseFromString(text, 'text/xml');
-              const gpxName = xml.getElementsByTagName('name')[0]?.textContent;
-              if (gpxName && !form.getValues('name')) {
-                form.setValue('name', gpxName.trim(), { shouldValidate: true });
-              }
-
-              const trkpts = xml.getElementsByTagName('trkpt');
-              if (trkpts.length > 0) {
-                let maxEle = -Infinity;
-                let sumLat = 0;
-                let sumLon = 0;
-                for (let i = 0; i < trkpts.length; i++) {
-                  const pt = trkpts[i];
-                  const lat = parseFloat(pt.getAttribute('lat') || '0');
-                  const lon = parseFloat(pt.getAttribute('lon') || '0');
-                  const eleNode = pt.getElementsByTagName('ele')[0];
-                  const ele = eleNode ? parseFloat(eleNode.textContent || '0') : 0;
-                  if (ele > maxEle) maxEle = ele;
-                  sumLat += lat;
-                  sumLon += lon;
-                }
-                const startPt = trkpts[0];
-                const startLat = parseFloat(startPt.getAttribute('lat') || '0');
-                const startLon = parseFloat(startPt.getAttribute('lon') || '0');
-
-                if (startLat && !form.getValues('latitude')) {
-                  form.setValue('latitude', parseFloat(startLat.toFixed(6)), { shouldValidate: true });
-                }
-                if (startLon && !form.getValues('longitude')) {
-                  form.setValue('longitude', parseFloat(startLon.toFixed(6)), { shouldValidate: true });
-                }
-                if (maxEle > -Infinity && !form.getValues('elevation')) {
-                  form.setValue('elevation', Math.round(maxEle), { shouldValidate: true });
-                }
-
-                triggerReverseGeocoding(startLat, startLon);
-              }
-            } catch (err) {
-              console.error('GPX extraction error:', err);
-            }
-          }
-        };
-        reader.readAsText(file);
+        const text = await file.text();
+        const track = readGPX(text);
+        const xml = new DOMParser().parseFromString(text, "application/xml");
+        const name = xml.getElementsByTagName("name")[0]?.textContent;
+        const empty = (key: "latitude" | "longitude" | "elevation") =>
+          form.getValues(key) == null || String(form.getValues(key)) === "";
+        if (name && !form.getValues("name"))
+          form.setValue("name", name.trim(), { shouldDirty: true });
+        if (empty("latitude"))
+          form.setValue("latitude", track[0].lat, { shouldDirty: true });
+        if (empty("longitude"))
+          form.setValue("longitude", track[0].lon, { shouldDirty: true });
+        const elevations = track.flatMap((p) => (p.ele == null ? [] : [p.ele]));
+        if (elevations.length && empty("elevation"))
+          form.setValue(
+            "elevation",
+            Math.round(elevations.reduce((a, b) => Math.max(a, b))),
+            { shouldDirty: true },
+          );
+        const lat = Number(form.getValues("latitude"));
+        const lon = Number(form.getValues("longitude"));
+        if (Number.isFinite(lat) && Number.isFinite(lon))
+          void triggerReverseGeocoding(lat, lon);
       }
 
       // Direct server-backed upload to bypass Cloudflare R2 CORS restrictions
       const formData = new FormData();
-      formData.append('file', file);
-      formData.append('folder', folder);
+      formData.append("file", file);
+      formData.append("folder", folder);
 
-      const res = await fetch('/api/upload', {
-        method: 'POST',
+      const res = await fetch("/api/upload", {
+        method: "POST",
         body: formData,
       });
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Upload failed');
+        throw new Error(errData.error || "Upload failed");
       }
 
       const { url, key, size, mimeType, name } = await res.json();
 
-      setMediaList([...mediaList, { name: name || file.name, fileType, url, key, size: size || file.size, mimeType: mimeType || file.type }]);
+      setMediaList([
+        ...mediaList,
+        {
+          name: name || file.name,
+          fileType,
+          url,
+          key,
+          size: size || file.size,
+          mimeType: mimeType || file.type,
+        },
+      ]);
     } catch (error) {
-      console.error('Upload error:', error);
+      console.error("Upload error:", error);
       setAutofillModal({
         isOpen: true,
-        title: 'Upload Failed',
-        description: 'File upload failed. Check console for details.',
-        type: 'error',
+        title: "Upload Failed",
+        description:
+          error instanceof Error
+            ? `${error.message} Your existing attachments are unchanged. Select the file again to retry.`
+            : "Upload failed. Select the file again to retry.",
+        type: "error",
       });
     } finally {
       setUploadingMedia(false);
+      e.target.value = "";
     }
   };
 
-
   const onSubmit = async (values: DiscoveryFormValues) => {
+    if (isSubmitting || uploadingMedia || isAutofilling) return;
+    const draft = newLink.trim();
+    if (draft && !/^https?:\/\//i.test(draft)) {
+      setAutofillModal({
+        isOpen: true,
+        title: "Check your reference URL",
+        description:
+          "Use a complete web address starting with https:// or http://.",
+        type: "error",
+      });
+      return;
+    }
     setIsSubmitting(true);
     try {
       const payload = {
         ...values,
-        externalLinks: linksList,
-        customInfo: customInfoList.filter((item) => item.label.trim() !== ''),
+        latitude: values.latitude ?? null,
+        longitude: values.longitude ?? null,
+        elevation: values.elevation ?? null,
+        altitudeGain: values.altitudeGain ?? null,
+        remotenessScore: values.remotenessScore ?? null,
+        externalLinks:
+          draft && !linksList.includes(draft)
+            ? [...linksList, draft]
+            : linksList,
+        customInfo:
+          JSON.stringify(customInfoList) ===
+            JSON.stringify(initialData?.customInfo) ||
+          (!Array.isArray(initialData?.customInfo) &&
+            initialData?.customInfo &&
+            !customInfoList.length)
+            ? initialData?.customInfo
+            : customInfoList.filter((item) => item.label.trim() !== ""),
         media: mediaList,
       };
 
@@ -593,317 +616,483 @@ export function CaptureForm({ initialData, onSuccess, onCancel }: CaptureFormPro
       } else {
         result = await createDiscovery(payload);
       }
-      if (!result) throw new Error('Failed to save discovery');
+      if (!result) throw new Error("Failed to save discovery");
+      clearDraft(draftKey);
+      onDirtyChange?.(false);
       onSuccess(result);
     } catch (error) {
-      console.error('Submission error:', error);
+      console.error("Submission error:", error);
       setAutofillModal({
         isOpen: true,
-        title: 'Save Failed',
-        description: 'Failed to save mountain discovery record. Please check your network and try again.',
-        type: 'error',
+        title: "Save Failed",
+        description:
+          "Failed to save mountain discovery record. Please check your network and try again.",
+        type: "error",
       });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const onError = (errors: unknown) => {
-    console.error('Form validation errors:', errors);
-    setAutofillModal({
-      isOpen: true,
-      title: 'Validation Errors',
-      description: 'Please fill in all required fields: Name and State must be selected.',
-      type: 'error',
-    });
+  const placeholders: Partial<Record<keyof DiscoveryFormValues, string>> = {
+    localName: "e.g. A local name or alternative spelling",
+    latitude: "e.g. 30.5379",
+    longitude: "e.g. 79.4553",
+    elevation: "e.g. 2350",
+    bestSeason: "e.g. September–October, after the monsoon",
+    whySaved: "What caught your attention? What would you like to explore?",
+    expeditionDreams: "Describe the route or expedition you have in mind.",
+    futureIdeas: "Ideas, questions, or places to research next.",
+    emotionalNotes: "What draws you to this place?",
+    comparisons: "How does this place compare with other discoveries?",
+    routeNotes:
+      "Describe the trailhead, approach, route, and estimated duration.",
+    technicality: "Terrain, climbing grades, equipment, or skills required.",
+    waterSources: "Where can water be found? Note seasonal availability.",
+    campsites: "Possible camping spots, elevations, and facilities.",
+    permits: "Permit requirements, issuing office, and application details.",
+    riskNotes: "Known hazards, exposed sections, and conditions to check.",
+    acclimatization: "Possible acclimatization stops or rest days.",
+    crowdLevel: "e.g. Quiet on weekdays; busier during peak season",
+    altitudeGain: "e.g. 1200",
+    remotenessScore: "A whole number from 1 to 10",
   };
-
+  const field = (
+    name: keyof DiscoveryFormValues,
+    label: string,
+    multiline = false,
+  ) => (
+    <label className="atlas-field" key={name}>
+      <span>{label}</span>
+      {multiline ? (
+        <Textarea
+          {...form.register(name)}
+          rows={3}
+          placeholder={placeholders[name] || `Add ${label.toLowerCase()}`}
+        />
+      ) : (
+        <Input
+          {...form.register(name)}
+          placeholder={placeholders[name] || `Add ${label.toLowerCase()}`}
+        />
+      )}
+    </label>
+  );
   return (
-    <form onSubmit={form.handleSubmit(onSubmit, onError)} className="space-y-8 bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm font-sans">
-      {/* 1. Core Identification & Coordinates */}
-      <div className="space-y-4 pt-2">
-        <div className="text-xs font-bold text-zinc-800 flex items-center gap-1.5 border-b border-zinc-100 pb-2 uppercase tracking-wider">
-          <MapPin className="size-4 text-sky-500" />
-          <span>1. Core Identification & Coordinates</span>
+    <form
+      onSubmit={form.handleSubmit(onSubmit, (errors) => {
+        const name = Object.keys(errors)[0];
+        const input = document.querySelector<HTMLElement>(`[name="${name}"]`);
+        const section = input?.closest("details");
+        if (section) section.open = true;
+        requestAnimationFrame(() => input?.focus());
+      })}
+      className="space-y-8"
+      noValidate
+    >
+      <p className="text-sm text-[var(--muted)]">
+        Start with a name and state. Add more research whenever you’re ready.
+      </p>
+      <fieldset className="space-y-5">
+        <legend className="mb-4 text-lg font-semibold">Place & location</legend>
+        <label className="atlas-field">
+          <span>
+            Place name <span className="text-[var(--danger)]">*</span>
+          </span>
+          <Input
+            {...form.register("name")}
+            aria-required="true"
+            aria-invalid={!!form.formState.errors.name}
+            aria-describedby={
+              form.formState.errors.name ? "name-error" : undefined
+            }
+            autoFocus
+            placeholder="Mountain, valley, lake, or route"
+          />
+          {form.formState.errors.name ? (
+            <span id="name-error" className="text-[var(--danger)]">
+              {form.formState.errors.name.message}
+            </span>
+          ) : null}
+        </label>
+        {field("localName", "Local or alternative name")}
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            {
+              name: "state" as const,
+              label: "State / province *",
+              value: watchedState,
+              key: "user_states_v2",
+            },
+            {
+              name: "region" as const,
+              label: "Region",
+              value: watchedRegion,
+              key: "user_regions_v2",
+            },
+            {
+              name: "country" as const,
+              label: "Country",
+              value: watchedCountry,
+              key: "user_countries_v2",
+            },
+          ].map((f) => (
+            <div key={f.name} className="atlas-field">
+              <span>{f.label}</span>
+              <SearchableManageSelect
+                storageKey={f.key}
+                defaultOptions={[]}
+                value={f.value || ""}
+                onChange={(v) =>
+                  form.setValue(f.name, v, {
+                    shouldValidate: true,
+                    shouldDirty: true,
+                  })
+                }
+                placeholder={f.label}
+                searchPlaceholder="Search saved choices"
+                addLabel="Save choice"
+              />
+              {form.formState.errors[f.name] ? (
+                <span role="alert" className="text-[var(--danger)]">
+                  {form.formState.errors[f.name]?.message}
+                </span>
+              ) : null}
+            </div>
+          ))}
         </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-zinc-700">Mountain / Place Name <span className="text-red-600">*</span></label>
-          <Input {...form.register('name')} placeholder="e.g. Nanda Devi" className="rounded-xl border-zinc-200 font-medium" />
-          {form.formState.errors.name && <span className="text-xs text-red-800">{form.formState.errors.name.message}</span>}
+        <p className="text-xs text-[var(--muted)]">
+          Type a location or use a saved choice. New choices are remembered in
+          this browser.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            { name: "latitude" as const, label: "Latitude (°)" },
+            { name: "longitude" as const, label: "Longitude (°)" },
+            { name: "elevation" as const, label: "Elevation (m)" },
+          ].map((f) => (
+            <label key={f.name} className="atlas-field">
+              <span>{f.label}</span>
+              <Input
+                type="number"
+                step="any"
+                {...form.register(f.name)}
+                placeholder={placeholders[f.name]}
+                aria-invalid={!!form.formState.errors[f.name]}
+              />
+              {form.formState.errors[f.name] ? (
+                <span className="text-[var(--danger)]">
+                  {form.formState.errors[f.name]?.message}
+                </span>
+              ) : null}
+            </label>
+          ))}
         </div>
-
-        <div className="grid grid-cols-3 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-zinc-700">State <span className="text-red-600">*</span></label>
-            <SearchableManageSelect
-              storageKey="user_states_v2"
-              defaultOptions={[]}
-              value={watchedState || ''}
-              onChange={(val) => form.setValue('state', val, { shouldValidate: true })}
-              placeholder="Select State..."
-              searchPlaceholder="Search state..."
-              addLabel="Add New State"
-              required
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isAutofilling}
+          onClick={() => {
+            const lat = form.getValues("latitude");
+            const lon = form.getValues("longitude");
+            if (
+              lat != null &&
+              lon != null &&
+              String(lat) !== "" &&
+              String(lon) !== "" &&
+              Number.isFinite(Number(lat)) &&
+              Number.isFinite(Number(lon))
+            )
+              triggerReverseGeocoding(Number(lat), Number(lon));
+            else
+              setAutofillModal({
+                isOpen: true,
+                title: "Coordinates needed",
+                description:
+                  "Enter both latitude and longitude to look up geography. You can always type geography manually.",
+                type: "error",
+              });
+          }}
+        >
+          {isAutofilling
+            ? "Looking up geography…"
+            : "Fill empty geography from coordinates"}
+        </Button>
+      </fieldset>
+      <fieldset className="space-y-5 border-t pt-6">
+        <legend className="mb-3 pt-6 text-lg font-semibold">
+          Personal notes
+        </legend>
+        {field("whySaved", "Why save this place?", true)}
+        {field("bestSeason", "Best season / target date")}
+        <details>
+          <summary className="text-sm font-medium text-[var(--accent)]">
+            More personal notes
+          </summary>
+          <div className="mt-4 space-y-4">
+            {field("expeditionDreams", "Expedition ideas", true)}
+            {field("futureIdeas", "Future ideas", true)}
+            {field("emotionalNotes", "Personal reflections", true)}
+            {field("comparisons", "Comparisons", true)}
+          </div>
+        </details>
+      </fieldset>
+      <details className="border-t pt-6">
+        <summary className="text-lg font-semibold">Route & logistics</summary>
+        <div className="mt-5 space-y-5">
+          {field("routeNotes", "Route notes", true)}
+          <label className="atlas-field">
+            <span>Difficulty</span>
+            <Controller
+              control={form.control}
+              name="difficulty"
+              render={({ field }) => (
+                <Select
+                  value={field.value || "UNRATED"}
+                  onValueChange={(v) =>
+                    field.onChange(v === "UNRATED" ? null : v)
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Difficulty"
+                    ref={field.ref}
+                    onBlur={field.onBlur}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="UNRATED">Unrated</SelectItem>
+                    {[
+                      "EASY",
+                      "MODERATE",
+                      "STRENUOUS",
+                      "TECHNICAL",
+                      "EXTREME",
+                    ].map((v) => (
+                      <SelectItem value={v} key={v}>
+                        {v.charAt(0) + v.slice(1).toLowerCase()}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             />
-            {form.formState.errors.state && <span className="text-xs text-red-800">{form.formState.errors.state.message}</span>}
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-zinc-700">Region</label>
-            <SearchableManageSelect
-              storageKey="user_regions_v2"
-              defaultOptions={[]}
-              value={watchedRegion || ''}
-              onChange={(val) => form.setValue('region', val, { shouldValidate: true })}
-              placeholder="Select Region..."
-              searchPlaceholder="Search region..."
-              addLabel="Add New Region"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-zinc-700">Country</label>
-            <SearchableManageSelect
-              storageKey="user_countries_v2"
-              defaultOptions={[]}
-              value={watchedCountry || ''}
-              onChange={(val) => form.setValue('country', val, { shouldValidate: true })}
-              placeholder="Select Country..."
-              searchPlaceholder="Search country..."
-              addLabel="Add New Country"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-zinc-700">Latitude (Optional)</label>
-            <Input type="number" step="any" {...form.register('latitude')} placeholder="45.9763" className="rounded-xl border-zinc-200 font-medium" />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-zinc-700">Longitude (Optional)</label>
-            <Input type="number" step="any" {...form.register('longitude')} placeholder="7.6583" className="rounded-xl border-zinc-200 font-medium" />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-zinc-700">Elevation (meters)</label>
-            <Input type="number" {...form.register('elevation')} placeholder="4478" className="rounded-xl border-zinc-200 font-medium" />
-          </div>
-        </div>
-
-        <div className="flex justify-start">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isAutofilling}
-            onClick={() => {
-              const lat = parseFloat(form.getValues('latitude') as unknown as string);
-              const lon = parseFloat(form.getValues('longitude') as unknown as string);
-              if (!isNaN(lat) && !isNaN(lon)) {
-                triggerReverseGeocoding(lat, lon);
-              } else {
-                setAutofillModal({
-                  isOpen: true,
-                  title: 'Coordinates Missing',
-                  description: 'Please enter valid Latitude and Longitude first to autofill location details.',
-                  type: 'error',
-                });
-              }
-            }}
-            className="rounded-xl font-bold text-xs h-9 px-4 border-zinc-200 text-sky-600 hover:bg-sky-50 hover:text-sky-700"
-          >
-            {isAutofilling ? (
-              <Loader2 className="size-3.5 mr-1.5 animate-spin text-sky-500" />
-            ) : (
-              <MapPin className="size-3.5 mr-1.5" />
-            )}
-            {isAutofilling ? 'Fetching details...' : 'Autofill Location from Coordinates'}
-          </Button>
-        </div>
-      </div>
-
-      {/* 2. Bucket List & Personal Ambitions */}
-      <div className="space-y-4 pt-2">
-        <div className="text-xs font-bold text-zinc-800 flex items-center gap-1.5 border-b border-zinc-100 pb-2 uppercase tracking-wider">
-          <Flag className="size-4 text-emerald-500" />
-          <span>2. Bucket List & Personal Ambitions</span>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-zinc-700">When I Am Planning To Do This (Target Date / Season) (Optional)</label>
-          <Input {...form.register('bestSeason')} placeholder="e.g. Summer 2026, or October 15th" className="rounded-xl border-zinc-200 font-medium" />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-zinc-700">Why I Saved This Discovery / Inspiration</label>
-          <Textarea {...form.register('whySaved')} placeholder="Saw an incredible alpine traverse reel on Instagram. Looks like the perfect dream expedition..." rows={3} className="rounded-xl border-zinc-200 p-3 font-medium text-sm" />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-zinc-700">Expedition Dreams & Ambitions</label>
-          <Textarea {...form.register('expeditionDreams')} placeholder="Future expedition goals, alpine style ascents, ridge traverses..." rows={2} className="rounded-xl border-zinc-200 p-3 font-medium text-sm" />
-        </div>
-      </div>
-
-      {/* 3. Custom Attributes (Village, Valley, etc.) */}
-      <div className="space-y-4 pt-2">
-        <div className="text-xs font-bold text-zinc-800 flex items-center justify-between border-b border-zinc-100 pb-2 uppercase tracking-wider">
-          <div className="flex items-center gap-1.5">
-            <Settings className="size-4 text-indigo-500" />
-            <span>3. Custom Attributes (Village, Valley, Nearest Road, etc.)</span>
-          </div>
-          <Button type="button" variant="outline" size="sm" onClick={handleAddCustomInfo} className="rounded-xl font-bold text-xs h-8 px-3 flex items-center gap-1 border-zinc-200 text-zinc-800 hover:bg-zinc-100">
-            <Plus className="size-3.5" /> Add Custom Label
-          </Button>
-        </div>
-
-        {customInfoList.length === 0 ? (
-          <div className="text-xs text-zinc-500 bg-zinc-50 p-4 rounded-2xl border border-zinc-200 text-center font-medium">
-            No custom attributes added yet. Click &quot;Add Custom Label&quot; to include details like Village, Valley, or Approach Route.
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {customInfoList.map((item, i) => (
-              <div key={i} className="flex items-center gap-3 bg-zinc-50 p-3 rounded-2xl border border-zinc-200">
-                <div className="flex-1 space-y-1">
-                  <label className="text-[11px] font-bold text-zinc-600">Custom Label</label>
-                  <Input value={item.label} onChange={(e) => handleUpdateCustomInfo(i, 'label', e.target.value)} placeholder="e.g. Village, Valley, Permit Office" className="rounded-xl border-zinc-200 font-medium text-xs bg-white" />
-                </div>
-                <div className="flex-1 space-y-1">
-                  <label className="text-[11px] font-bold text-zinc-600">Value</label>
-                  <Input value={item.value} onChange={(e) => handleUpdateCustomInfo(i, 'value', e.target.value)} placeholder="e.g. Tosh, Parvati Valley" className="rounded-xl border-zinc-200 font-medium text-xs bg-white" />
-                </div>
-                <button type="button" onClick={() => handleRemoveCustomInfo(i)} className="text-red-800 hover:text-red-950 p-2 self-end mb-0.5">
-                  <Trash2 className="size-4" />
-                </button>
-              </div>
+          </label>
+          {field("technicality", "Technicality", true)}
+          {field("waterSources", "Water sources", true)}
+          {field("campsites", "Campsites", true)}
+          {field("permits", "Permits", true)}
+          {field("riskNotes", "Risk notes", true)}
+          {field("acclimatization", "Acclimatization", true)}
+          {field("crowdLevel", "Crowd level")}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {[
+              { name: "altitudeGain" as const, label: "Elevation gain (m)" },
+              { name: "remotenessScore" as const, label: "Remoteness (1–10)" },
+            ].map((f) => (
+              <label className="atlas-field" key={f.name}>
+                <span>{f.label}</span>
+                <Input
+                  type="number"
+                  {...form.register(f.name)}
+                  placeholder={placeholders[f.name]}
+                />
+                {form.formState.errors[f.name] ? (
+                  <span className="text-[var(--danger)]">
+                    {form.formState.errors[f.name]?.message}
+                  </span>
+                ) : null}
+              </label>
             ))}
           </div>
-        )}
-      </div>
-
-      {/* 4. Media & External References */}
-      <div className="space-y-6 pt-2">
-        <div className="text-xs font-bold text-zinc-800 flex items-center gap-1.5 border-b border-zinc-100 pb-2 uppercase tracking-wider">
-          <FolderPlus className="size-4 text-indigo-500" />
-          <span>4. Expedition Media & External References</span>
         </div>
-
-        <div>
-          <label className="text-xs font-bold text-zinc-700 block mb-2">Upload Expedition Media (Images, Videos, GPX, PDFs)</label>
-          <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 px-4 py-2.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-xl cursor-pointer text-xs font-bold transition-colors shadow-xs">
-              {uploadingMedia ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-              <span>{uploadingMedia ? 'Uploading to R2...' : 'Select File'}</span>
-              <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploadingMedia} />
-            </label>
-            <span className="text-xs text-zinc-500 font-medium">Supports direct Cloudflare R2 uploads (Images & Videos)</span>
-          </div>
-
-          {mediaList.length > 0 && (
-            <div className="mt-4 space-y-3">
-              <div className="text-xs font-bold text-zinc-600 uppercase tracking-wider">Attached Media ({mediaList.length})</div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {mediaList.map((m, i) => (
-                  <div key={i} className="flex flex-col gap-2 p-3 bg-zinc-50 rounded-2xl border border-zinc-200 text-xs relative group transition-all hover:shadow-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="truncate font-bold text-zinc-800 flex items-center gap-1.5" title={m.name}>
-                        <span className="text-[10px] bg-zinc-200 text-zinc-700 px-2 py-0.5 rounded-md font-sans uppercase font-extrabold">{m.fileType}</span>
-                        <span className="truncate">{m.name}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setMediaList(mediaList.filter((_, idx) => idx !== i))}
-                        className="text-zinc-400 hover:text-red-600 p-1 rounded-lg hover:bg-red-50 transition-colors"
-                        title="Delete media"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    </div>
-                    {m.fileType === FileType.IMAGE && m.url && (
-                      <div className="relative w-full h-36 rounded-xl overflow-hidden border border-zinc-200 bg-white">
-                        <Image
-                          src={m.key ? `/api/media?key=${encodeURIComponent(m.key)}` : m.url}
-                          alt={m.name}
-                          fill
-                          sizes="(max-width: 640px) 100vw, 50vw"
-                          className="object-cover"
-                        />
-                        <a
-                          href={m.key ? `/api/media?key=${encodeURIComponent(m.key)}` : m.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white font-extrabold tracking-wide transition-opacity duration-200 cursor-pointer text-xs"
-                        >
-                          View Full Image ↗
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+      </details>
+      <details
+        className="border-t pt-6"
+        open={customInfoList.length > 0 ? true : undefined}
+      >
+        <summary className="text-lg font-semibold">Custom fields</summary>
+        <div className="mt-4 space-y-3">
+          <p className="text-sm text-[var(--muted)]">
+            Keep useful details such as the nearest village, valley, or road.
+          </p>
+          {customInfoList.map((item, i) => (
+            <div key={i} className="flex items-end gap-3">
+              <label className="atlas-field flex-1">
+                <span>Label</span>
+                <Input
+                  value={item.label}
+                  placeholder="e.g. Nearest village"
+                  onChange={(e) =>
+                    handleUpdateCustomInfo(i, "label", e.target.value)
+                  }
+                />
+              </label>
+              <label className="atlas-field flex-1">
+                <span>Value</span>
+                <Input
+                  value={item.value}
+                  placeholder="e.g. Urgam"
+                  onChange={(e) =>
+                    handleUpdateCustomInfo(i, "value", e.target.value)
+                  }
+                />
+              </label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove custom field ${i + 1}`}
+                onClick={() => handleRemoveCustomInfo(i)}
+              >
+                <Trash2 />
+              </Button>
             </div>
-          )}
+          ))}
+          <Button type="button" variant="outline" onClick={handleAddCustomInfo}>
+            <Plus />
+            Add field
+          </Button>
         </div>
-
-        <div className="border-t border-zinc-100 pt-4">
-          <label className="text-xs font-bold text-zinc-700 block mb-2">Social Media / Reference Link (Instagram, YouTube, Reddit)</label>
-          <div className="flex gap-2 mb-3">
-            <Input value={newLink} onChange={(e) => setNewLink(e.target.value)} placeholder="https://instagram.com/reel/..." className="rounded-xl border-zinc-200 font-medium text-xs" />
-            <Button type="button" variant="secondary" onClick={handleAddLink} className="rounded-xl font-bold text-xs px-4">
-              <Plus className="size-4 mr-1" /> Add
+      </details>
+      <fieldset className="space-y-4 border-t pt-6">
+        <legend className="mb-3 pt-6 text-lg font-semibold">
+          Attachments & references
+        </legend>
+        <p className="text-sm text-[var(--muted)]">
+          Images, videos, documents, maps, or GPX tracks. Tracks can fill empty
+          location fields.
+        </p>
+        <label className="atlas-field">
+          <span>{uploadingMedia ? "Uploading file…" : "Attach a file"}</span>
+          <input
+            type="file"
+            aria-label="Attach a file"
+            onChange={handleFileUpload}
+            disabled={uploadingMedia || isSubmitting}
+            className="w-full rounded border bg-white p-3 text-sm file:mr-4 file:rounded file:border-0 file:bg-[var(--accent-soft)] file:px-3 file:py-2 file:text-[var(--accent)]"
+          />
+        </label>
+        <ul className="divide-y">
+          {mediaList.map((m, i) => (
+            <li key={m.id || i} className="flex items-center gap-3 py-3">
+              <Upload className="size-4 shrink-0 text-[var(--muted)]" />
+              <a
+                href={getMediaUrl(m)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 flex-1 break-words text-sm text-[var(--accent)]"
+              >
+                {m.name}
+                <span className="ml-2 text-xs text-[var(--muted)]">
+                  {m.fileType.toLowerCase()}
+                </span>
+              </a>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove attachment ${m.name}`}
+                disabled={uploadingMedia}
+                onClick={() =>
+                  setMediaList(mediaList.filter((_, idx) => idx !== i))
+                }
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <label className="atlas-field">
+          <span>Reference URL</span>
+          <div className="flex gap-2">
+            <Input
+              type="url"
+              value={newLink}
+              onChange={(e) => setNewLink(e.target.value)}
+              placeholder="https://example.com/route-notes"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddLink();
+                }
+              }}
+            />
+            <Button type="button" variant="outline" onClick={handleAddLink}>
+              Add link
             </Button>
           </div>
-
-          {linksList.length > 0 && (
-            <div className="space-y-1.5">
-              {linksList.map((link, i) => (
-                <div key={i} className="flex items-center justify-between p-2.5 bg-zinc-50 rounded-xl border border-zinc-200 text-xs">
-                  <a href={link} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-zinc-800 hover:underline truncate pr-2 font-medium">
-                    <ExternalLink className="size-3.5 shrink-0 text-sky-500" />
-                    <span className="truncate">{link}</span>
-                  </a>
-                  <button type="button" onClick={() => handleRemoveLink(i)} className="text-red-800 hover:text-red-950 p-1">
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+        </label>
+        <ul className="divide-y">
+          {linksList.map((url, i) => (
+            <li key={i} className="flex items-center gap-3 py-2">
+              <ExternalLink className="size-4 shrink-0 text-[var(--muted)]" />
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 flex-1 break-all text-sm text-[var(--accent)]"
+              >
+                {url}
+              </a>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove reference ${i + 1}`}
+                onClick={() => handleRemoveLink(i)}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      {autofillModal.isOpen ? (
+        <div
+          role={autofillModal.type === "error" ? "alert" : "status"}
+          className={`rounded border p-4 text-sm ${autofillModal.type === "error" ? "border-[var(--danger)] bg-[var(--danger-soft)]" : "bg-[var(--accent-soft)]"}`}
+        >
+          <p className="font-semibold">{autofillModal.title}</p>
+          <p className="mt-1 whitespace-pre-line">
+            {autofillModal.description}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setAutofillModal((v) => ({ ...v, isOpen: false }))}
+          >
+            Dismiss
+          </Button>
         </div>
-      </div>
-
-      <div className="flex items-center justify-end gap-3 border-t border-zinc-200 pt-6">
-        <Button type="button" variant="outline" onClick={onCancel} className="rounded-xl font-bold text-xs px-5 py-2.5 h-auto">
+      ) : null}
+      {Object.keys(form.formState.errors).length ? (
+        <p role="alert" className="text-sm text-[var(--danger)]">
+          Check the highlighted fields before saving.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap justify-end gap-3 border-t pt-5">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isSubmitting || uploadingMedia || isAutofilling}
+          onClick={onCancel}
+        >
           Cancel
         </Button>
-        <Button type="submit" disabled={isSubmitting} className="rounded-xl font-bold text-xs px-6 py-2.5 h-auto shadow-md bg-zinc-900 hover:bg-zinc-800 text-white">
-          {isSubmitting && <Loader2 className="size-4 animate-spin mr-2" />}
-          {initialData ? 'Update Discovery' : 'Commit to Terrain Vault'}
+        <Button
+          type="submit"
+          disabled={isSubmitting || uploadingMedia || isAutofilling}
+        >
+          {isSubmitting ? <Loader2 className="animate-spin" /> : null}
+          {isSubmitting
+            ? "Saving…"
+            : initialData
+              ? "Save changes"
+              : "Save discovery"}
         </Button>
       </div>
-
-      <Dialog open={autofillModal.isOpen} onOpenChange={(open) => setAutofillModal((prev) => ({ ...prev, isOpen: open }))}>
-        <DialogContent className="max-w-md bg-white border border-zinc-200 shadow-2xl rounded-3xl p-6 text-zinc-900 font-sans">
-          <DialogHeader className="space-y-2">
-            <DialogTitle className="text-xl font-bold font-serif text-zinc-950 flex items-center gap-2">
-              <MapPin className={`size-5 ${autofillModal.type === 'success' ? 'text-emerald-500' : autofillModal.type === 'error' ? 'text-red-500' : 'text-sky-500'}`} />
-              <span>{autofillModal.title}</span>
-            </DialogTitle>
-            <DialogDescription className="text-sm text-zinc-600 whitespace-pre-line leading-relaxed font-medium">
-              {autofillModal.description}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="mt-6 flex justify-end">
-            <Button
-              type="button"
-              onClick={() => setAutofillModal((prev) => ({ ...prev, isOpen: false }))}
-              className="rounded-xl text-xs font-bold px-5 py-2 bg-zinc-900 hover:bg-zinc-800 text-white shadow-md"
-            >
-              Okay
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </form>
   );
 }

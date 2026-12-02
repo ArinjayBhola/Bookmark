@@ -41,6 +41,7 @@ interface ViewState {
 export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: MapEngineProps) {
   const { isLoaded, loadError } = useJsApiLoader({
     googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+    version: 'quarterly',
   });
 
   const [map, setMap] = React.useState<google.maps.Map | null>(null);
@@ -115,6 +116,8 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
 
   const [userGeolocation, setUserGeolocation] = React.useState<{ latitude: number; longitude: number } | null>(null);
   const [copiedUserPin, setCopiedUserPin] = React.useState(false);
+  const [locationMessage, setLocationMessage] = React.useState<string | null>(null);
+  const locationRequest = React.useRef<Promise<GeolocationPosition> | null>(null);
 
   // Track if we restored from session storage so we don't overwrite with initial geolocation flyTo
   const isRestoredSession = React.useRef(false);
@@ -186,9 +189,25 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
   }, [viewState]);
 
   React.useEffect(() => {
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
+    let disposed = false;
+    // Reuse the request across Strict Mode's effect replay. Map initialization
+    // must not trigger another permission prompt or location lookup.
+    if (!locationRequest.current) {
+      locationRequest.current = new Promise<GeolocationPosition>((resolve, reject) => {
+        if (!window.isSecureContext || !navigator.geolocation) {
+          reject(new Error('Location requires a supported browser and HTTPS (or localhost).'));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 10_000,
+          maximumAge: 300_000,
+        });
+      });
+    }
+    void locationRequest.current.then(
         (position) => {
+          if (disposed) return;
           setUserGeolocation({
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
@@ -196,10 +215,6 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
 
           // Only flyTo and update viewState if we didn't restore a saved session state!
           if (!isRestoredSession.current) {
-            if (map) {
-              map.panTo({ lat: position.coords.latitude, lng: position.coords.longitude });
-              map.setZoom(10);
-            }
             setViewState((prev) => ({
               ...prev,
               latitude: position.coords.latitude,
@@ -208,12 +223,20 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
             }));
           }
         },
-        (error) => {
-          console.warn('Geolocation error:', error);
+        (error: GeolocationPositionError | Error) => {
+          if (disposed) return;
+          const messages: Record<number, string> = {
+            1: 'Location access is blocked. Allow location in your browser settings, then reload to show your position.',
+            2: 'Your location is currently unavailable. You can still explore the map.',
+            3: 'Finding your location timed out. You can still explore the map.',
+          };
+          setLocationMessage('code' in error
+            ? messages[error.code] ?? 'Your location is unavailable. You can still explore the map.'
+            : error.message);
         }
-      );
-    }
-  }, [map]);
+    );
+    return () => { disposed = true; };
+  }, []);
 
   const points = React.useMemo(() => {
     return discoveries.map((d) => ({
@@ -317,6 +340,8 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
           disableDefaultUI: false,
           streetViewControl: true,
           mapTypeControl: false,
+          // Discovery pins provide our place details; skip Google's POI popovers.
+          clickableIcons: false,
         }}
         onLoad={setMap}
       >
@@ -442,6 +467,11 @@ export function MapEngine({ discoveries, activeDossierId, onSelectDiscovery }: M
           onSelectDiscovery={onSelectDiscovery}
           onFallback={() => setMapMode('SATELLITE')}
         />
+      )}
+      {locationMessage && (
+        <div role="status" className="absolute bottom-20 left-3 right-3 z-10 mx-auto max-w-md rounded-[var(--radius-md)] border bg-[var(--surface)]/95 px-4 py-3 text-xs text-[var(--muted)] shadow-[var(--shadow-soft)]">
+          {locationMessage}
+        </div>
       )}
     </div>
   );

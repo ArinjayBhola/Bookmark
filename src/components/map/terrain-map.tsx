@@ -35,6 +35,9 @@ export function TerrainMap({
     const ready = (event: Event) => {
       if (!disposed && (event as google.maps.maps3d.SteadyChangeEvent).isSteady) setLoading(false);
     };
+    // Place details are handled by discovery selection, including custom pins
+    // that have coordinates but no Google place ID.
+    const preventPlacePopover = (event: Event) => event.preventDefault();
 
     async function initialize() {
       try {
@@ -52,6 +55,7 @@ export function TerrainMap({
         element.style.cssText = 'width:100%;height:100%;';
         element.addEventListener('gmp-error', fail);
         element.addEventListener('gmp-steadychange', ready);
+        element.addEventListener('gmp-click', preventPlacePopover);
         container.current.append(element);
         mapRef.current = element;
         setInitialized(true);
@@ -66,6 +70,7 @@ export function TerrainMap({
       disposed = true;
       element?.removeEventListener('gmp-error', fail);
       element?.removeEventListener('gmp-steadychange', ready);
+      element?.removeEventListener('gmp-click', preventPlacePopover);
       element?.remove();
       mapRef.current = null;
     };
@@ -80,7 +85,10 @@ export function TerrainMap({
       marker.setAttribute('position', `${discovery.latitude},${discovery.longitude},0`);
       marker.setAttribute('altitude-mode', 'clamp-to-ground');
       marker.setAttribute('label', discovery.name);
-      marker.addEventListener('gmp-click', () => onSelectDiscovery(discovery.id));
+      marker.addEventListener('gmp-click', (event) => {
+        event.preventDefault();
+        onSelectDiscovery(discovery.id);
+      });
       map.append(marker);
       return marker;
     });

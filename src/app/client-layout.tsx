@@ -67,12 +67,12 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
       </a>
       <aside
         aria-label="Workspace navigation"
-        className="fixed inset-y-0 left-0 z-40 hidden w-[88px] flex-col items-center border-r bg-[var(--surface)] py-5 md:flex"
+        className="workspace-rail fixed inset-y-0 left-0 z-40 hidden w-[88px] flex-col items-center border-r bg-[var(--surface)] py-5 md:flex"
       >
         <Link
           href="/"
           aria-label="Terrain Vault home"
-          className="mb-10 flex size-11 items-center justify-center rounded-full bg-[var(--accent)] text-white"
+          className="workspace-brand mb-10 flex size-11 items-center justify-center rounded-full bg-[var(--accent)] text-white"
         >
           <Compass className="size-6" strokeWidth={1.5} />
         </Link>
@@ -85,7 +85,7 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               aria-current={pathname === item.href ? "page" : undefined}
-              className={`flex min-h-[68px] w-[72px] flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] text-xs font-medium ${pathname === item.href ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "text-[var(--muted)] hover:bg-[var(--background)]"}`}
+              className={`workspace-nav-link flex min-h-[68px] w-[72px] flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] text-xs font-medium ${pathname === item.href ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "text-[var(--muted)] hover:bg-[var(--background)]"}`}
             >
               <item.icon className="size-5" strokeWidth={1.5} />
               {item.label}
@@ -108,7 +108,7 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
           Home
         </Link>
       </aside>
-      <header className="z-30 flex shrink-0 flex-wrap items-center gap-x-8 gap-y-3 border-b bg-[var(--surface)] px-4 pt-4 md:h-[72px] md:flex-nowrap md:px-8 md:py-0">
+      <header className="workspace-header z-30 flex shrink-0 flex-wrap items-center gap-x-8 gap-y-3 border-b bg-[var(--surface)] px-4 pt-4 md:h-[72px] md:flex-nowrap md:px-8 md:py-0">
         <Link
           href="/"
           className="flex items-center gap-2.5 text-base font-semibold tracking-tight"

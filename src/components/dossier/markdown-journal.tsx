@@ -122,7 +122,7 @@ export function MarkdownJournal({
       {adding ? (
         <form
           onSubmit={submit}
-          className="space-y-4 rounded-[var(--radius-md)] border bg-[var(--surface)] p-5"
+          className="journal-writing space-y-4 rounded-[var(--radius-md)] border bg-[var(--surface)] p-5"
         >
           <label className="atlas-field">
             <span>Entry title</span>
@@ -179,7 +179,7 @@ export function MarkdownJournal({
       <div className="divide-y">
         {entries.map((e) => (
           <details key={e.id} open className="py-5">
-            <summary className="break-words font-semibold">
+            <summary className="journal-entry-title break-words font-semibold">
               {e.title}
               <time className="mt-1 block text-xs font-normal text-[var(--muted)]">
                 {e.date || e.createdAt

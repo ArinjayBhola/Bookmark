@@ -25,7 +25,9 @@ export function PlaceIdentity({
         {discovery.name}
       </Heading>
       {discovery.localName ? (
-        <p className="mt-2 text-[var(--muted)]">{discovery.localName}</p>
+        <p className="place-identity-local mt-2 text-[var(--muted)]">
+          {discovery.localName}
+        </p>
       ) : null}
     </div>
   );

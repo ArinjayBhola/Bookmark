@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useExploreState } from "@/components/explore-context";
 import { MapEngine } from "@/components/map/map-engine";
-import { Search, MapPin, Mountain, X, ArrowUpRight } from "lucide-react";
+import { Search, MapPin, Mountain, X, ArrowUpRight, Plus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/surface";
@@ -87,31 +87,49 @@ export default function ExplorePage() {
           data-open={directoryVisible}
           aria-hidden={!directoryVisible}
           inert={!directoryVisible}
-          className="place-directory absolute inset-0 z-20 flex w-full flex-col border-r bg-[var(--surface)] md:inset-y-5 md:left-5 md:right-auto md:w-[320px] md:overflow-hidden md:rounded-[var(--radius-lg)] md:border md:shadow-[var(--shadow-soft)]"
+          className="place-directory absolute inset-0 z-20 flex w-full flex-col border-r bg-[var(--surface)] md:inset-y-5 md:left-5 md:right-auto md:w-[360px] md:overflow-hidden md:rounded-[var(--radius-lg)] md:border md:shadow-[var(--shadow-soft)]"
         >
-          <div className="space-y-4 border-b px-6 pb-5 pt-7">
-            <div>
-              <p className="mb-1 text-sm text-[var(--muted)]">Saved places</p>
-              <h1 className="text-2xl font-semibold tracking-tight">
-                Explore places
-              </h1>
-              <p className="mt-2 text-sm text-[var(--muted)]">
-                Your mountain research, on the map.
-              </p>
+          <div className="explore-heading space-y-5 border-b px-6 pb-5 pt-7">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="explore-eyebrow mb-2">YOUR FIELD ATLAS</p>
+                <h1 className="text-[1.8rem] font-semibold tracking-[-0.045em]">
+                  Places to go
+                </h1>
+                <p className="mt-1.5 text-sm text-[var(--muted)]">
+                  A little inspiration for your next adventure.
+                </p>
+              </div>
+              <span className="explore-mark" aria-hidden="true">
+                <Mountain className="size-5" strokeWidth={1.7} />
+              </span>
             </div>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-3 size-4 text-[var(--muted)]" />
+              <Search className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-[var(--muted)]" />
               <Input
                 aria-label="Filter mapped places"
-                placeholder="Search name or geography"
+                placeholder="Find a place or region"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-9"
+                className="explore-search h-11 pl-10"
               />
             </div>
-            <p className="text-xs text-[var(--muted)]" aria-live="polite">
-              {filtered.length} of {mapped.length} places · list and map
-            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="explore-count text-xs" aria-live="polite">
+                <span className="explore-count-dot" aria-hidden="true" />
+                {filtered.length === mapped.length
+                  ? `${mapped.length} saved ${mapped.length === 1 ? "place" : "places"}`
+                  : `${filtered.length} of ${mapped.length} places`}
+              </p>
+              <Button
+                size="sm"
+                className="explore-add h-8 rounded-full px-3 text-xs"
+                onClick={() => window.dispatchEvent(new Event("terrain:add"))}
+              >
+                <Plus className="size-3.5" />
+                Save a place
+              </Button>
+            </div>
           </div>
           <div
             ref={list}
@@ -164,9 +182,9 @@ export default function ExplorePage() {
                     key={d.id}
                     aria-pressed={active?.id === d.id}
                     onClick={() => select(d.id)}
-                    className={`flex w-full items-center gap-4 border-b border-l-[3px] px-5 py-4 text-left ${active?.id === d.id ? "border-l-[var(--accent)] bg-[var(--accent-soft)]" : "border-l-transparent hover:bg-[var(--background)]"}`}
+                    className={`place-card flex w-full items-center gap-3.5 border-b border-l-[3px] px-5 py-3.5 text-left ${active?.id === d.id ? "place-card-active border-l-[var(--accent)] bg-[var(--accent-soft)]" : "border-l-transparent"}`}
                   >
-                    <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-sm)] bg-[var(--surface-muted)] text-[var(--muted)]">
+                    <span className="place-card-image flex size-[68px] shrink-0 items-center justify-center overflow-hidden rounded-[12px] bg-[var(--surface-muted)] text-[var(--muted)]">
                       {image ? (
                         <Image
                           unoptimized
@@ -184,10 +202,10 @@ export default function ExplorePage() {
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block break-words text-sm font-semibold leading-5">
+                      <span className="block break-words text-[0.9rem] font-semibold leading-5 tracking-[-0.015em]">
                         {d.name}
                       </span>
-                      <span className="mt-1 block truncate text-xs text-[var(--muted)]">
+                      <span className="mt-1.5 block truncate text-xs text-[var(--muted)]">
                         {[d.region, d.country].filter(Boolean).join(", ") ||
                           "Geography not recorded"}
                       </span>
@@ -204,7 +222,7 @@ export default function ExplorePage() {
           </div>
           <Link
             href="/tracking"
-            className="border-t px-6 py-4 text-sm text-[var(--accent)]"
+            className="explore-footer border-t px-6 py-4 text-sm text-[var(--accent)]"
           >
             Open all {data.length} discoveries{" "}
             <ArrowUpRight aria-hidden="true" className="ml-1 inline size-4" />

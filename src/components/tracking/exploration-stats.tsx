@@ -14,6 +14,7 @@ import {
   Mountain,
   Search,
   Trash2,
+  Plus,
 } from "lucide-react";
 import { deleteDiscovery } from "@/app/actions/discovery";
 import {
@@ -171,12 +172,22 @@ export function ExplorationStats({
     <div className="atlas-page archive-page space-y-8">
       <SectionHeader
         eyebrow="Your collection"
-        title="The mountain index"
-        description="A considered collection of places worth knowing. Search your research, or browse by region."
+        title="Places you’ve saved"
+        description="All the mountains on your someday list, gathered in one place. Search by name or browse by region."
         action={
-          <p className="text-sm text-[var(--muted)]">
-            {stats.total} saved discoveries
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="archive-total">
+              <span className="archive-total-number">{stats.total}</span>
+              <span>{stats.total === 1 ? "place saved" : "places saved"}</span>
+            </div>
+            <Button
+              className="explore-add rounded-full px-4"
+              onClick={() => window.dispatchEvent(new Event("terrain:add"))}
+            >
+              <Plus className="size-4" />
+              Save a place
+            </Button>
+          </div>
         }
       />
 
@@ -250,7 +261,7 @@ export function ExplorationStats({
             }
           />
         ) : (
-          <div aria-busy={isPending}>
+          <div className={`archive-results ${isPending ? "archive-results-pending" : ""}`} aria-busy={isPending}>
             {visibleDiscoveries.map((d) => (
               <DiscoveryCard
                 key={d.id}

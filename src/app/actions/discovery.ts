@@ -50,9 +50,6 @@ function buildDiscoveryConditions({
         ilike(discoveries.region, searchTerm),
         ilike(discoveries.state, searchTerm),
         ilike(discoveries.country, searchTerm),
-        ilike(discoveries.routeNotes, searchTerm),
-        ilike(discoveries.whySaved, searchTerm),
-        ilike(discoveries.expeditionDreams, searchTerm),
       ),
     );
   }
@@ -80,6 +77,18 @@ const getDiscoveriesCached = unstable_cache(
     });
 
     const results = await db.query.discoveries.findMany({
+      columns: {
+        id: true,
+        name: true,
+        localName: true,
+        latitude: true,
+        longitude: true,
+        elevation: true,
+        region: true,
+        state: true,
+        country: true,
+        bestSeason: true,
+      },
       where,
       with: {
         media: true,
@@ -144,9 +153,6 @@ export async function getDiscoveryById(id: string) {
         where: eq(discoveries.id, id),
         with: {
           media: true,
-          journalEntries: {
-            orderBy: [desc(journalEntries.date)],
-          },
         },
       });
 

@@ -13,7 +13,7 @@ Open http://localhost:3000. The existing `.env` supplies local configuration. No
 
 - `/`: Explore — synchronized place directory and map, mobile map/list views, selection previews.
 - `/tracking`: Archive — server search and pagination, with `search`, `region`, and `page` query parameters.
-- `/dossier/[id]`: the complete discovery workspace, including research, logistics, journals, packing, weather, GPX analysis, and attachments.
+- `/dossier/[id]`: a focused place profile with location details, weather, GPX analysis, and attachments.
 - `/home`: personal tool launcher with the existing external destinations.
 
 Search: Ctrl/Cmd+K. Add discovery: Ctrl/Cmd+I. Alt+M opens Explore; Alt+T opens Archive. Global shortcuts leave editable fields alone.

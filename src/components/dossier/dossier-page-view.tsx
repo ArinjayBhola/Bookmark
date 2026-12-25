@@ -5,16 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { discoveryFallbackImage, getMediaUrl } from "@/lib/media";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
 import { PlaceIdentity } from "@/components/place-identity";
-import { MarkdownJournal } from "./markdown-journal";
-import { GearChecklist } from "./gear-checklist";
 import { useRouter } from "next/navigation";
 import { invalidateDiscoveryQueries } from "@/lib/query-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -60,7 +51,6 @@ interface CaptureFormData {
   id?: string;
   media?: CaptureFormMediaItem[];
   externalLinks?: string[];
-  customInfo?: unknown;
   [key: string]: unknown;
 }
 
@@ -75,33 +65,9 @@ interface DossierPageViewProps {
     region?: string | null;
     state?: string | null;
     country?: string | null;
-    routeNotes?: string | null;
-    difficulty?: string | null;
-    technicality?: string | null;
     bestSeason?: string | null;
-    waterSources?: string | null;
-    campsites?: string | null;
-    permits?: string | null;
-    riskNotes?: string | null;
-    acclimatization?: string | null;
-    altitudeGain?: number | null;
-    crowdLevel?: string | null;
-    remotenessScore?: number | null;
-    whySaved?: string | null;
-    expeditionDreams?: string | null;
-    futureIdeas?: string | null;
-    emotionalNotes?: string | null;
-    comparisons?: string | null;
     externalLinks?: string[] | null;
     media?: MediaItem[];
-    customInfo?: unknown;
-    journalEntries?: {
-      id: string;
-      title: string;
-      content: string;
-      date?: Date | string;
-      createdAt?: Date | string;
-    }[];
     [key: string]: unknown;
   };
 }
@@ -167,19 +133,10 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
       "Elevation",
       d.elevation != null ? `${d.elevation.toLocaleString()} m` : null,
     ],
-    [
-      "Elevation gain",
-      d.altitudeGain != null ? `${d.altitudeGain.toLocaleString()} m` : null,
-    ],
-    ["Difficulty", d.difficulty ? formatEnum(d.difficulty) : null],
     ["Season", d.bestSeason || null],
-    [
-      "Remoteness",
-      d.remotenessScore != null ? `${d.remotenessScore} / 10` : null,
-    ],
   ];
   return (
-    <div className="atlas-page">
+    <div className="atlas-page dossier-page">
       <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
         <Button asChild variant="ghost" className="-ml-3">
           <Link href={backHref}>
@@ -232,78 +189,19 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
                 </div>
               ))}
           </dl>
-          {d.whySaved ? (
-            <p className="atlas-note border-t pt-4 text-sm">{d.whySaved}</p>
-          ) : (
-            <div className="border-t pt-4">
-              <p className="text-sm text-[var(--muted)]">
-                Your starting point for researching {d.name}.
-              </p>
-              <Button
-                variant="link"
-                className="mt-2 h-auto px-0 text-[var(--accent)]"
-                onClick={() => setEditing(true)}
-              >
-                Add your research notes <Edit3 className="size-3.5" />
-              </Button>
-            </div>
-          )}
         </div>
       </section>
-      <div className="mt-7 grid gap-7 lg:grid-cols-[160px_minmax(0,1fr)] lg:gap-9">
-        <nav
-          aria-label="Discovery sections"
-          className="sticky top-6 hidden h-fit flex-col gap-1 lg:flex"
-        >
-          {[
-            ["overview", "Overview"],
-            ["route", "Route & conditions"],
-            ["notes", "Research notes"],
-            ["journal", "Journal"],
-            ["packing", "Packing"],
-            ["attachments", "Files"],
-          ].map(([id, label]) => (
-            <a
-              key={id}
-              href={`#${id}`}
-              className="rounded-[var(--radius-sm)] px-3 py-3 text-sm font-medium text-[var(--muted)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] focus-visible:bg-[var(--accent-soft)]"
-            >
-              {label}
-            </a>
-          ))}
+      <div className="mt-7">
+        <nav aria-label="Discovery sections" className="dossier-section-nav">
+          <a href="#location">Location</a>
+          <a href="#route">Weather</a>
+          <a href="#attachments">Files</a>
         </nav>
-        <label className="atlas-field lg:hidden">
-          <span>On this discovery</span>
-          <Select
-            defaultValue="overview"
-            onValueChange={(id) =>
-              document.getElementById(id)?.scrollIntoView({ block: "start" })
-            }
-          >
-            <SelectTrigger aria-label="On this discovery">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[
-                ["overview", "Overview"],
-                ["route", "Route & conditions"],
-                ["notes", "Research notes"],
-                ["journal", "Journal"],
-                ["packing", "Packing"],
-                ["attachments", "Files"],
-              ].map(([id, label]) => (
-                <SelectItem key={id} value={id}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
         <div className="min-w-0">
           <div className="dossier-content min-w-0">
-            <section id="overview" className="atlas-section">
-              <h2>Location & overview</h2>
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+            <section id="location" className="atlas-section">
+              <h2>Location details</h2>
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-5 text-sm md:grid-cols-4">
                 {[
                   ["Region", d.region],
                   ["State / province", d.state],
@@ -320,14 +218,6 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
                     </div>
                   ))}
               </dl>
-              {d.whySaved ? (
-                <p className="atlas-note mt-6">{d.whySaved}</p>
-              ) : (
-                <p className="text-sm text-[var(--muted)]">
-                  Use this location as the reference point for your route
-                  research.
-                </p>
-              )}
               {d.latitude != null && d.longitude != null ? (
                 <div className="mt-5 flex flex-wrap items-center gap-4 text-sm">
                   <span className="tabular-nums text-[var(--muted)]">
@@ -370,19 +260,7 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
               )}
             </section>
             <section id="route" className="atlas-section">
-              <h2>Route & conditions</h2>
-              <InfoFields
-                items={[
-                  ["Route notes", d.routeNotes],
-                  ["Technicality", d.technicality],
-                  ["Water sources", d.waterSources],
-                  ["Campsites", d.campsites],
-                  ["Permits", d.permits],
-                  ["Acclimatization", d.acclimatization],
-                  ["Crowd level", d.crowdLevel],
-                  ["Risk notes", d.riskNotes],
-                ]}
-              />
+              <h2>Weather</h2>
               {gpx.map((file) => (
                 <div key={file.id} className="mt-6">
                   <GPXViewer url={getMediaUrl(file)} name={file.name} />
@@ -397,63 +275,16 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
                 </div>
               ))}
               {d.latitude != null && d.longitude != null ? (
-                <details className="mt-6 border-y py-4" open>
-                  <summary className="text-sm font-semibold">
-                    Weather forecast
-                  </summary>
-                  <div className="mt-4">
-                    <WeatherWidget
-                      latitude={d.latitude}
-                      longitude={d.longitude}
-                      elevation={d.elevation}
-                    />
-                  </div>
-                </details>
+                <WeatherWidget
+                  latitude={d.latitude}
+                  longitude={d.longitude}
+                  elevation={d.elevation}
+                />
               ) : (
                 <p className="mt-5 text-sm text-[var(--muted)]">
                   Weather is available once coordinates are recorded.
                 </p>
               )}
-            </section>
-            <section id="notes" className="atlas-section">
-              <h2>Research notes</h2>
-              <InfoFields
-                items={[
-                  ["Expedition ideas", d.expeditionDreams],
-                  ["Future ideas", d.futureIdeas],
-                  ["Personal reflections", d.emotionalNotes],
-                  ["Comparisons", d.comparisons],
-                ]}
-              />
-              {Array.isArray(d.customInfo) && d.customInfo.length > 0 ? (
-                <div className="mt-6">
-                  <InfoFields
-                    items={d.customInfo.map(
-                      (i: { label: string; value: string }) => [
-                        i.label,
-                        i.value,
-                      ],
-                    )}
-                  />
-                </div>
-              ) : null}
-              {d.externalLinks?.length ? (
-                <div className="mt-6 space-y-3">
-                  <h3 className="text-sm font-semibold">References</h3>
-                  {d.externalLinks.map((url, i) => (
-                    <a
-                      key={i}
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-start gap-2 break-all text-sm text-[var(--accent)]"
-                    >
-                      <ExternalLink className="mt-1 size-4 shrink-0" />
-                      {url}
-                    </a>
-                  ))}
-                </div>
-              ) : null}
             </section>
             <div className="col-span-full">
               {nearby.some((place) => place.id !== d.id) ? (
@@ -487,18 +318,6 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
               ) : null}
             </div>
           </div>
-          <section id="journal" className="atlas-section">
-            <h2>Field journal</h2>
-            <MarkdownJournal
-              key={d.id}
-              discoveryId={d.id}
-              entries={d.journalEntries || []}
-            />
-          </section>
-          <section id="packing" className="atlas-section">
-            <h2>Packing</h2>
-            <GearChecklist discoveryId={d.id} category="ROUTE" />
-          </section>
           <section id="attachments" className="atlas-section">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-xl font-semibold">Attachments</h2>
@@ -511,7 +330,7 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
               </Button>
             </div>
             {images.length ? (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
                 {images.map((item) => (
                   <div key={item.id}>
                     <MediaVisual item={item} onOpen={() => setMedia(item)} />
@@ -542,6 +361,26 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
                 </a>
               ))}
             </div>
+            {d.externalLinks?.length ? (
+              <div className="mt-6">
+                <h3 className="mb-2 text-sm font-semibold">References</h3>
+                <ul className="divide-y rounded-xl border px-4">
+                  {d.externalLinks.map((url, index) => (
+                    <li key={`${url}-${index}`}>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-3 py-3 text-sm text-[var(--accent)]"
+                      >
+                        <ExternalLink className="size-4 shrink-0" />
+                        <span className="min-w-0 flex-1 break-all">{url}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {!d.media?.length ? (
               <p className="text-sm text-[var(--muted)]">
                 No attachments yet. Add photographs, videos, GPX tracks,
@@ -562,7 +401,7 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
           <DialogHeader className="pr-8">
             <DialogTitle>Edit discovery</DialogTitle>
             <DialogDescription>
-              {d.name} · Update location, research, and attachments.
+              {d.name} · Update place details and attachments.
             </DialogDescription>
           </DialogHeader>
           <CaptureForm
@@ -588,9 +427,7 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
           <DialogHeader>
             <DialogTitle>Delete {d.name}?</DialogTitle>
             <DialogDescription>
-              This permanently deletes this discovery, its journal entries,
-              packing list, and attachment records. Uploaded files remain in
-              storage.
+              This permanently deletes this discovery and its attachment records. Uploaded files remain in storage.
             </DialogDescription>
           </DialogHeader>
           {error ? (
@@ -629,29 +466,6 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
     </div>
   );
 }
-function InfoFields({
-  items,
-}: {
-  items: Array<[string, string | null | undefined]>;
-}) {
-  const present = items.filter(([, v]) => v?.trim());
-  return present.length ? (
-    <div className="space-y-6">
-      {present.map(([label, value], i) => (
-        <div key={`${label}-${i}`}>
-          <h3 className="mb-2 text-sm font-medium text-[var(--muted)]">
-            {label}
-          </h3>
-          <p className="atlas-note">{value}</p>
-        </div>
-      ))}
-    </div>
-  ) : (
-    <p className="text-sm text-[var(--muted)]">
-      No notes recorded yet. Add research with Edit discovery.
-    </p>
-  );
-}
 function MediaVisual({
   item,
   onOpen,
@@ -664,7 +478,7 @@ function MediaVisual({
   hero?: boolean;
 }) {
   const [failed, setFailed] = React.useState(false);
-  const className = `w-full rounded-[var(--radius-sm)] bg-[var(--surface-muted)] ${large ? "max-h-[65dvh] object-contain" : hero ? "h-64 object-cover lg:h-full lg:min-h-[350px]" : "h-56 object-cover sm:h-72"}`;
+  const className = `w-full rounded-[var(--radius-sm)] bg-[var(--surface-muted)] ${large ? "max-h-[65dvh] object-contain" : hero ? "h-64 object-cover lg:h-full lg:min-h-[350px]" : "h-40 object-cover sm:h-44"}`;
   if (failed)
     return (
       <div className="rounded border p-6 text-sm text-[var(--muted)]">
@@ -713,10 +527,4 @@ function MediaVisual({
   ) : (
     img
   );
-}
-function formatEnum(value: string) {
-  return value
-    .toLowerCase()
-    .replaceAll("_", " ")
-    .replace(/^\w/, (c) => c.toUpperCase());
 }

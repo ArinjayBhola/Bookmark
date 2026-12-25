@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   discoverySchema,
@@ -16,10 +16,9 @@ import {
 } from "@/components/ui/select";
 import { FileType } from "@/db/enums";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { createDiscovery, updateDiscovery } from "@/app/actions/discovery";
-import { Loader2, Upload, Plus, Trash2, ExternalLink } from "lucide-react";
+import { ExternalLink, Loader2, Upload, Trash2, Plus } from "lucide-react";
 import { getMediaUrl } from "@/lib/media";
 import { useUnsavedNavigation } from "@/components/confirmation-provider";
 import {
@@ -38,6 +37,7 @@ interface SearchableManageSelectProps {
   placeholder: string;
   searchPlaceholder: string;
   addLabel: string;
+  className?: string;
   required?: boolean;
 }
 
@@ -47,6 +47,7 @@ function SearchableManageSelect({
   onChange,
   placeholder,
   defaultOptions,
+  className,
 }: SearchableManageSelectProps) {
   const [options, setOptions] = React.useState<string[]>(() => {
     if (typeof window === "undefined") return defaultOptions;
@@ -86,7 +87,7 @@ function SearchableManageSelect({
           } else onChange(v);
         }}
       >
-        <SelectTrigger aria-label={placeholder}>
+        <SelectTrigger aria-label={placeholder} className={className}>
           <SelectValue
             placeholder={`Choose ${placeholder.replace(" *", "").toLowerCase()}`}
           />
@@ -189,14 +190,8 @@ interface CaptureFormProps {
     state?: string | null;
     country?: string | null;
     bestSeason?: string | null;
-    whySaved?: string | null;
-    expeditionDreams?: string | null;
-    futureIdeas?: string | null;
-    emotionalNotes?: string | null;
-    comparisons?: string | null;
     media?: MediaItem[];
     externalLinks?: string[];
-    customInfo?: unknown;
     [key: string]: unknown;
   };
   onSuccess: (discovery: { id: string }) => void;
@@ -215,9 +210,9 @@ export function CaptureForm({
     readDraft<{
       values: Partial<DiscoveryFormValues>;
       mediaList: MediaItem[];
-      linksList: string[];
-      customInfoList: Array<{ label: string; value: string }>;
-      newLink: string;
+      referenceInputs?: string[];
+      referenceLinks: string[];
+      referenceInput: string;
     }>(draftKey),
   );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -225,18 +220,21 @@ export function CaptureForm({
   const [mediaList, setMediaList] = React.useState<MediaItem[]>(
     storedDraft?.mediaList || initialData?.media || [],
   );
-  const [linksList, setLinksList] = React.useState<string[]>(
-    storedDraft?.linksList || initialData?.externalLinks || [],
+  const [initialMedia] = React.useState(
+    () => storedDraft?.mediaList || initialData?.media || [],
   );
-  const [customInfoList, setCustomInfoList] = React.useState<
-    Array<{ label: string; value: string }>
-  >(
-    storedDraft?.customInfoList ||
-      (Array.isArray(initialData?.customInfo)
-        ? (initialData.customInfo as Array<{ label: string; value: string }>)
-        : []),
+  const [initialReferenceLinks] = React.useState(
+    () => {
+      const saved = (storedDraft?.referenceInputs || storedDraft?.referenceLinks || initialData?.externalLinks || [])
+        .map((link) => link.trim())
+        .filter(Boolean);
+      const pending = storedDraft?.referenceInput?.trim();
+      return pending && !saved.includes(pending) ? [...saved, pending] : saved;
+    },
   );
-  const [newLink, setNewLink] = React.useState(storedDraft?.newLink || "");
+  const [referenceInputs, setReferenceInputs] = React.useState<string[]>(
+    () => [...initialReferenceLinks, ""],
+  );
   const [isAutofilling, setIsAutofilling] = React.useState(false);
   const [autofillModal, setAutofillModal] = React.useState<{
     isOpen: boolean;
@@ -249,6 +247,14 @@ export function CaptureForm({
     description: "",
     type: "info",
   });
+  React.useEffect(() => {
+    if (!autofillModal.isOpen) return;
+    const timer = window.setTimeout(
+      () => setAutofillModal((current) => ({ ...current, isOpen: false })),
+      3000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [autofillModal.isOpen, autofillModal.title, autofillModal.description]);
 
   const form = useForm<DiscoveryFormValues>({
     resolver: zodResolver(
@@ -271,22 +277,6 @@ export function CaptureForm({
   React.useEffect(() => {
     if (initialData) {
       form.reset({
-        ...Object.fromEntries(
-          [
-            "routeNotes",
-            "technicality",
-            "waterSources",
-            "campsites",
-            "permits",
-            "riskNotes",
-            "acclimatization",
-            "crowdLevel",
-          ].map((k) => [k, initialData[k] || ""]),
-        ),
-        difficulty: (initialData.difficulty ||
-          undefined) as DiscoveryFormValues["difficulty"],
-        altitudeGain: (initialData.altitudeGain as number) ?? undefined,
-        remotenessScore: (initialData.remotenessScore as number) ?? undefined,
         name: initialData.name || "",
         localName: initialData.localName || "",
         latitude: initialData.latitude ?? undefined,
@@ -296,25 +286,16 @@ export function CaptureForm({
         state: initialData.state || "",
         country: initialData.country || "",
         bestSeason: initialData.bestSeason || "",
-        whySaved: initialData.whySaved || "",
-        expeditionDreams: initialData.expeditionDreams || "",
-        futureIdeas: initialData.futureIdeas || "",
-        emotionalNotes: initialData.emotionalNotes || "",
-        comparisons: initialData.comparisons || "",
         ...storedDraft?.values,
       });
     }
   }, [initialData, form, storedDraft]);
 
   const dirty =
-    !!storedDraft ||
-    !!newLink.trim() ||
     form.formState.isDirty ||
-    JSON.stringify(mediaList) !== JSON.stringify(initialData?.media || []) ||
-    JSON.stringify(linksList) !==
-      JSON.stringify(initialData?.externalLinks || []) ||
-    JSON.stringify(customInfoList) !==
-      JSON.stringify(initialData?.customInfo || []);
+    JSON.stringify(mediaList) !== JSON.stringify(initialMedia) ||
+    JSON.stringify(referenceInputs.map((link) => link.trim()).filter(Boolean)) !==
+      JSON.stringify(initialReferenceLinks);
   React.useEffect(() => {
     onDirtyChange?.(dirty || uploadingMedia || isSubmitting);
   }, [dirty, uploadingMedia, isSubmitting, onDirtyChange]);
@@ -323,7 +304,7 @@ export function CaptureForm({
     [draftKey],
   );
   useUnsavedNavigation(
-    dirty,
+    dirty && !!initialData?.id,
     "Your unsaved discovery details will be discarded.",
     discardDraft,
   );
@@ -333,59 +314,19 @@ export function CaptureForm({
       saveDraft(draftKey, {
         values: draftValues,
         mediaList,
-        linksList,
-        customInfoList,
-        newLink,
+        referenceInputs,
       });
   }, [
     dirty,
     draftKey,
     draftValues,
     mediaList,
-    linksList,
-    customInfoList,
-    newLink,
+    referenceInputs,
   ]);
 
   const watchedState = useWatch({ control: form.control, name: "state" });
   const watchedRegion = useWatch({ control: form.control, name: "region" });
   const watchedCountry = useWatch({ control: form.control, name: "country" });
-
-  const handleAddLink = () => {
-    if (newLink && /^https?:\/\//i.test(newLink.trim())) {
-      setLinksList([...linksList, newLink.trim()]);
-      setNewLink("");
-    } else {
-      setAutofillModal({
-        isOpen: true,
-        title: "Use a complete web address",
-        description: "Start your reference link with https:// or http://.",
-        type: "error",
-      });
-    }
-  };
-
-  const handleRemoveLink = (index: number) => {
-    setLinksList(linksList.filter((_, i) => i !== index));
-  };
-
-  const handleAddCustomInfo = () => {
-    setCustomInfoList([...customInfoList, { label: "", value: "" }]);
-  };
-
-  const handleUpdateCustomInfo = (
-    index: number,
-    field: "label" | "value",
-    val: string,
-  ) => {
-    setCustomInfoList((items) =>
-      items.map((item, i) => (i === index ? { ...item, [field]: val } : item)),
-    );
-  };
-
-  const handleRemoveCustomInfo = (index: number) => {
-    setCustomInfoList(customInfoList.filter((_, i) => i !== index));
-  };
 
   const triggerReverseGeocoding = async (lat: number, lon: number) => {
     setIsAutofilling(true);
@@ -575,13 +516,20 @@ export function CaptureForm({
 
   const onSubmit = async (values: DiscoveryFormValues) => {
     if (isSubmitting || uploadingMedia || isAutofilling) return;
-    const draft = newLink.trim();
-    if (draft && !/^https?:\/\//i.test(draft)) {
+    const linksToSave = referenceInputs.map((link) => link.trim()).filter(Boolean);
+    const invalidLink = linksToSave.find((link) => {
+      try {
+        const url = new URL(link);
+        return url.protocol !== "http:" && url.protocol !== "https:";
+      } catch {
+        return true;
+      }
+    });
+    if (invalidLink) {
       setAutofillModal({
         isOpen: true,
-        title: "Check your reference URL",
-        description:
-          "Use a complete web address starting with https:// or http://.",
+        title: "Enter a valid link",
+        description: "Reference links must start with https:// or http://.",
         type: "error",
       });
       return;
@@ -593,21 +541,8 @@ export function CaptureForm({
         latitude: values.latitude ?? null,
         longitude: values.longitude ?? null,
         elevation: values.elevation ?? null,
-        altitudeGain: values.altitudeGain ?? null,
-        remotenessScore: values.remotenessScore ?? null,
-        externalLinks:
-          draft && !linksList.includes(draft)
-            ? [...linksList, draft]
-            : linksList,
-        customInfo:
-          JSON.stringify(customInfoList) ===
-            JSON.stringify(initialData?.customInfo) ||
-          (!Array.isArray(initialData?.customInfo) &&
-            initialData?.customInfo &&
-            !customInfoList.length)
-            ? initialData?.customInfo
-            : customInfoList.filter((item) => item.label.trim() !== ""),
         media: mediaList,
+        externalLinks: linksToSave,
       };
 
       let result;
@@ -635,49 +570,14 @@ export function CaptureForm({
   };
 
   const placeholders: Partial<Record<keyof DiscoveryFormValues, string>> = {
-    localName: "e.g. A local name or alternative spelling",
     latitude: "e.g. 30.5379",
     longitude: "e.g. 79.4553",
     elevation: "e.g. 2350",
-    bestSeason: "e.g. September–October, after the monsoon",
-    whySaved: "What caught your attention? What would you like to explore?",
-    expeditionDreams: "Describe the route or expedition you have in mind.",
-    futureIdeas: "Ideas, questions, or places to research next.",
-    emotionalNotes: "What draws you to this place?",
-    comparisons: "How does this place compare with other discoveries?",
-    routeNotes:
-      "Describe the trailhead, approach, route, and estimated duration.",
-    technicality: "Terrain, climbing grades, equipment, or skills required.",
-    waterSources: "Where can water be found? Note seasonal availability.",
-    campsites: "Possible camping spots, elevations, and facilities.",
-    permits: "Permit requirements, issuing office, and application details.",
-    riskNotes: "Known hazards, exposed sections, and conditions to check.",
-    acclimatization: "Possible acclimatization stops or rest days.",
-    crowdLevel: "e.g. Quiet on weekdays; busier during peak season",
-    altitudeGain: "e.g. 1200",
-    remotenessScore: "A whole number from 1 to 10",
   };
-  const field = (
-    name: keyof DiscoveryFormValues,
-    label: string,
-    multiline = false,
-  ) => (
-    <label className="atlas-field" key={name}>
-      <span>{label}</span>
-      {multiline ? (
-        <Textarea
-          {...form.register(name)}
-          rows={3}
-          placeholder={placeholders[name] || `Add ${label.toLowerCase()}`}
-        />
-      ) : (
-        <Input
-          {...form.register(name)}
-          placeholder={placeholders[name] || `Add ${label.toLowerCase()}`}
-        />
-      )}
-    </label>
-  );
+  const changedFieldClass = (name: keyof DiscoveryFormValues) =>
+    form.formState.dirtyFields[name]
+      ? "border-[var(--accent)] bg-[var(--accent-soft)]/30 ring-1 ring-[var(--accent)]/25"
+      : "";
   return (
     <form
       onSubmit={form.handleSubmit(onSubmit, (errors) => {
@@ -687,12 +587,9 @@ export function CaptureForm({
         if (section) section.open = true;
         requestAnimationFrame(() => input?.focus());
       })}
-      className="space-y-8"
+      className="flex flex-col gap-4"
       noValidate
     >
-      <p className="text-sm text-[var(--muted)]">
-        Start with a name and state. Add more research whenever you’re ready.
-      </p>
       <fieldset className="space-y-5">
         <legend className="mb-4 text-lg font-semibold">Place & location</legend>
         <label className="atlas-field">
@@ -701,6 +598,7 @@ export function CaptureForm({
           </span>
           <Input
             {...form.register("name")}
+            className={changedFieldClass("name")}
             aria-required="true"
             aria-invalid={!!form.formState.errors.name}
             aria-describedby={
@@ -715,7 +613,6 @@ export function CaptureForm({
             </span>
           ) : null}
         </label>
-        {field("localName", "Local or alternative name")}
         <div className="grid gap-4 sm:grid-cols-3">
           {[
             {
@@ -752,6 +649,7 @@ export function CaptureForm({
                 placeholder={f.label}
                 searchPlaceholder="Search saved choices"
                 addLabel="Save choice"
+                className={changedFieldClass(f.name)}
               />
               {form.formState.errors[f.name] ? (
                 <span role="alert" className="text-[var(--danger)]">
@@ -776,7 +674,11 @@ export function CaptureForm({
               <Input
                 type="number"
                 step="any"
-                {...form.register(f.name)}
+                {...form.register(f.name, {
+                  setValueAs: (value) =>
+                    value === "" ? undefined : Number(value),
+                })}
+                className={changedFieldClass(f.name)}
                 placeholder={placeholders[f.name]}
                 aria-invalid={!!form.formState.errors[f.name]}
               />
@@ -819,150 +721,10 @@ export function CaptureForm({
             : "Fill empty geography from coordinates"}
         </Button>
       </fieldset>
-      <fieldset className="space-y-5 border-t pt-6">
+      <fieldset className="space-y-3 border-t pt-6">
         <legend className="mb-3 pt-6 text-lg font-semibold">
-          Personal notes
+          Photos & files
         </legend>
-        {field("whySaved", "Why save this place?", true)}
-        {field("bestSeason", "Best season / target date")}
-        <details>
-          <summary className="text-sm font-medium text-[var(--accent)]">
-            More personal notes
-          </summary>
-          <div className="mt-4 space-y-4">
-            {field("expeditionDreams", "Expedition ideas", true)}
-            {field("futureIdeas", "Future ideas", true)}
-            {field("emotionalNotes", "Personal reflections", true)}
-            {field("comparisons", "Comparisons", true)}
-          </div>
-        </details>
-      </fieldset>
-      <details className="border-t pt-6">
-        <summary className="text-lg font-semibold">Route & logistics</summary>
-        <div className="mt-5 space-y-5">
-          {field("routeNotes", "Route notes", true)}
-          <label className="atlas-field">
-            <span>Difficulty</span>
-            <Controller
-              control={form.control}
-              name="difficulty"
-              render={({ field }) => (
-                <Select
-                  value={field.value || "UNRATED"}
-                  onValueChange={(v) =>
-                    field.onChange(v === "UNRATED" ? null : v)
-                  }
-                >
-                  <SelectTrigger
-                    aria-label="Difficulty"
-                    ref={field.ref}
-                    onBlur={field.onBlur}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="UNRATED">Unrated</SelectItem>
-                    {[
-                      "EASY",
-                      "MODERATE",
-                      "STRENUOUS",
-                      "TECHNICAL",
-                      "EXTREME",
-                    ].map((v) => (
-                      <SelectItem value={v} key={v}>
-                        {v.charAt(0) + v.slice(1).toLowerCase()}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          </label>
-          {field("technicality", "Technicality", true)}
-          {field("waterSources", "Water sources", true)}
-          {field("campsites", "Campsites", true)}
-          {field("permits", "Permits", true)}
-          {field("riskNotes", "Risk notes", true)}
-          {field("acclimatization", "Acclimatization", true)}
-          {field("crowdLevel", "Crowd level")}
-          <div className="grid gap-4 sm:grid-cols-2">
-            {[
-              { name: "altitudeGain" as const, label: "Elevation gain (m)" },
-              { name: "remotenessScore" as const, label: "Remoteness (1–10)" },
-            ].map((f) => (
-              <label className="atlas-field" key={f.name}>
-                <span>{f.label}</span>
-                <Input
-                  type="number"
-                  {...form.register(f.name)}
-                  placeholder={placeholders[f.name]}
-                />
-                {form.formState.errors[f.name] ? (
-                  <span className="text-[var(--danger)]">
-                    {form.formState.errors[f.name]?.message}
-                  </span>
-                ) : null}
-              </label>
-            ))}
-          </div>
-        </div>
-      </details>
-      <details
-        className="border-t pt-6"
-        open={customInfoList.length > 0 ? true : undefined}
-      >
-        <summary className="text-lg font-semibold">Custom fields</summary>
-        <div className="mt-4 space-y-3">
-          <p className="text-sm text-[var(--muted)]">
-            Keep useful details such as the nearest village, valley, or road.
-          </p>
-          {customInfoList.map((item, i) => (
-            <div key={i} className="flex items-end gap-3">
-              <label className="atlas-field flex-1">
-                <span>Label</span>
-                <Input
-                  value={item.label}
-                  placeholder="e.g. Nearest village"
-                  onChange={(e) =>
-                    handleUpdateCustomInfo(i, "label", e.target.value)
-                  }
-                />
-              </label>
-              <label className="atlas-field flex-1">
-                <span>Value</span>
-                <Input
-                  value={item.value}
-                  placeholder="e.g. Urgam"
-                  onChange={(e) =>
-                    handleUpdateCustomInfo(i, "value", e.target.value)
-                  }
-                />
-              </label>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Remove custom field ${i + 1}`}
-                onClick={() => handleRemoveCustomInfo(i)}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
-          <Button type="button" variant="outline" onClick={handleAddCustomInfo}>
-            <Plus />
-            Add field
-          </Button>
-        </div>
-      </details>
-      <fieldset className="space-y-4 border-t pt-6">
-        <legend className="mb-3 pt-6 text-lg font-semibold">
-          Attachments & references
-        </legend>
-        <p className="text-sm text-[var(--muted)]">
-          Images, videos, documents, maps, or GPX tracks. Tracks can fill empty
-          location fields.
-        </p>
         <label className="atlas-field">
           <span>{uploadingMedia ? "Uploading file…" : "Attach a file"}</span>
           <input
@@ -970,101 +732,105 @@ export function CaptureForm({
             aria-label="Attach a file"
             onChange={handleFileUpload}
             disabled={uploadingMedia || isSubmitting}
-            className="w-full rounded border bg-white p-3 text-sm file:mr-4 file:rounded file:border-0 file:bg-[var(--accent-soft)] file:px-3 file:py-2 file:text-[var(--accent)]"
+            className={`w-full rounded border bg-white p-3 text-sm file:mr-4 file:rounded file:border-0 file:bg-[var(--accent-soft)] file:px-3 file:py-2 file:text-[var(--accent)] ${JSON.stringify(mediaList) !== JSON.stringify(initialMedia) ? "border-[var(--accent)] ring-1 ring-[var(--accent)]/25" : ""}`}
           />
         </label>
-        <ul className="divide-y">
-          {mediaList.map((m, i) => (
-            <li key={m.id || i} className="flex items-center gap-3 py-3">
-              <Upload className="size-4 shrink-0 text-[var(--muted)]" />
-              <a
-                href={getMediaUrl(m)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-w-0 flex-1 break-words text-sm text-[var(--accent)]"
-              >
-                {m.name}
-                <span className="ml-2 text-xs text-[var(--muted)]">
-                  {m.fileType.toLowerCase()}
-                </span>
-              </a>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Remove attachment ${m.name}`}
-                disabled={uploadingMedia}
-                onClick={() =>
-                  setMediaList(mediaList.filter((_, idx) => idx !== i))
+        {mediaList.length ? (
+          <ul className="divide-y rounded-xl border px-4">
+            {mediaList.map((m, i) => (
+              <li key={m.id || i} className="flex items-center gap-3 py-3">
+                <Upload className="size-4 shrink-0 text-[var(--muted)]" />
+                <a
+                  href={getMediaUrl(m)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-w-0 flex-1 break-words text-sm text-[var(--accent)]"
+                >
+                  {m.name}
+                  <span className="ml-2 text-xs text-[var(--muted)]">
+                    {m.fileType.toLowerCase()}
+                  </span>
+                </a>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove attachment ${m.name}`}
+                  disabled={uploadingMedia}
+                  onClick={() =>
+                    setMediaList(mediaList.filter((_, idx) => idx !== i))
+                  }
+                >
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </fieldset>
+      <fieldset className="space-y-4 border-t pt-6">
+        <legend className="mb-3 pt-6 text-lg font-semibold">
+          References <span className="text-sm font-normal text-[var(--muted)]">(optional)</span>
+        </legend>
+        <p className="text-sm text-[var(--muted)]">
+          Add YouTube videos, blogs, guides, or any other useful links.
+        </p>
+        <div className="space-y-3">
+          {referenceInputs.map((url, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <ExternalLink className="hidden size-4 shrink-0 text-[var(--muted)] sm:block" />
+              <Input
+                type="url"
+                value={url}
+                onChange={(event) =>
+                  setReferenceInputs((current) =>
+                    current.map((item, itemIndex) =>
+                      itemIndex === index ? event.target.value : item,
+                    ),
+                  )
                 }
-              >
-                <Trash2 />
-              </Button>
-            </li>
+                placeholder={index === 0 ? "YouTube, blog, or guide URL" : "Add another reference URL"}
+                aria-label={`Reference link ${index + 1}`}
+                className={url.trim() !== (initialReferenceLinks[index] || "") ? "border-[var(--accent)] bg-[var(--accent-soft)]/30 ring-1 ring-[var(--accent)]/25" : ""}
+              />
+              {referenceInputs.length > 1 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove reference input ${index + 1}`}
+                  onClick={() =>
+                    setReferenceInputs((current) =>
+                      current.filter((_, itemIndex) => itemIndex !== index),
+                    )
+                  }
+                >
+                  <Trash2 />
+                </Button>
+              ) : null}
+            </div>
           ))}
-        </ul>
-        <label className="atlas-field">
-          <span>Reference URL</span>
-          <div className="flex gap-2">
-            <Input
-              type="url"
-              value={newLink}
-              onChange={(e) => setNewLink(e.target.value)}
-              placeholder="https://example.com/route-notes"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleAddLink();
-                }
-              }}
-            />
-            <Button type="button" variant="outline" onClick={handleAddLink}>
-              Add link
-            </Button>
-          </div>
-        </label>
-        <ul className="divide-y">
-          {linksList.map((url, i) => (
-            <li key={i} className="flex items-center gap-3 py-2">
-              <ExternalLink className="size-4 shrink-0 text-[var(--muted)]" />
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-w-0 flex-1 break-all text-sm text-[var(--accent)]"
-              >
-                {url}
-              </a>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Remove reference ${i + 1}`}
-                onClick={() => handleRemoveLink(i)}
-              >
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-        </ul>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setReferenceInputs((current) => [...current, ""])}
+          >
+            <Plus />
+            Add another link
+          </Button>
+        </div>
       </fieldset>
       {autofillModal.isOpen ? (
         <div
           role={autofillModal.type === "error" ? "alert" : "status"}
-          className={`rounded border p-4 text-sm ${autofillModal.type === "error" ? "border-[var(--danger)] bg-[var(--danger-soft)]" : "bg-[var(--accent-soft)]"}`}
+          className={`capture-toast ${autofillModal.type === "error" ? "capture-toast-error" : "capture-toast-info"}`}
+          aria-live="polite"
         >
           <p className="font-semibold">{autofillModal.title}</p>
-          <p className="mt-1 whitespace-pre-line">
+          <p className="mt-1 whitespace-pre-line text-sm">
             {autofillModal.description}
           </p>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setAutofillModal((v) => ({ ...v, isOpen: false }))}
-          >
-            Dismiss
-          </Button>
         </div>
       ) : null}
       {Object.keys(form.formState.errors).length ? (
@@ -1072,7 +838,7 @@ export function CaptureForm({
           Check the highlighted fields before saving.
         </p>
       ) : null}
-      <div className="flex flex-wrap justify-end gap-3 border-t pt-5">
+      <div className="capture-form-actions sticky bottom-0 z-20 -mx-5 flex flex-wrap justify-end gap-2 border-t px-5 sm:-mx-8 sm:px-8">
         <Button
           type="button"
           variant="outline"
@@ -1083,7 +849,7 @@ export function CaptureForm({
         </Button>
         <Button
           type="submit"
-          disabled={isSubmitting || uploadingMedia || isAutofilling}
+          disabled={!dirty || isSubmitting || uploadingMedia || isAutofilling}
         >
           {isSubmitting ? <Loader2 className="animate-spin" /> : null}
           {isSubmitting

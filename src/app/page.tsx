@@ -21,7 +21,6 @@ interface Discovery {
   latitude: number;
   longitude: number;
   elevation?: number | null;
-  whySaved?: string | null;
   media?: { url: string; key?: string; fileType: string; name: string }[];
 }
 export default function ExplorePage() {

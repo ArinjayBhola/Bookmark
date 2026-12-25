@@ -20,7 +20,7 @@ const apps = [
     href: "/",
     host: "mountain.arinjay.dev",
     description:
-      "Explore saved places, plan expeditions, and revisit your mountain discoveries.",
+      "Explore saved places and revisit your mountain discoveries.",
     icon: Map,
     current: true,
   },

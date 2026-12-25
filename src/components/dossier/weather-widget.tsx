@@ -1,7 +1,10 @@
 ﻿"use client";
+
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { RefreshCw, Cloud, Wind } from "lucide-react";
+import { ChevronDown, ChevronUp, Cloud, RefreshCw, Wind } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
 interface Forecast {
   current_weather: {
     temperature: number;
@@ -21,6 +24,7 @@ interface Forecast {
   };
   timezone?: string;
 }
+
 function conditions(code: number) {
   if (code === 0) return "Clear";
   if (code <= 3) return "Partly cloudy";
@@ -31,27 +35,7 @@ function conditions(code: number) {
   if (code <= 86) return "Snow showers";
   return "Thunderstorms";
 }
-function weatherHeuristic(snow: number, wind: number, temp: number) {
-  let score = 1;
-  const reasons: string[] = [];
-  if (snow >= 30) score = 5;
-  else if (snow >= 15) score = 4;
-  else if (snow >= 8) score = 3;
-  else if (snow >= 3) score = 2;
-  if (snow >= 3) reasons.push(`${snow.toFixed(1)} cm forecast snowfall`);
-  if (wind >= 45) {
-    score = Math.max(score, score >= 3 ? 5 : 4);
-    reasons.push("Strong forecast wind");
-  } else if (wind >= 25) {
-    score = Math.max(score, score >= 2 ? score + 1 : 2);
-    reasons.push("Elevated forecast wind");
-  }
-  if (temp >= 4 && snow > 0) {
-    score = Math.min(5, score + 1);
-    reasons.push("Warming with new snow");
-  }
-  return { score, reasons };
-}
+
 export function WeatherWidget({
   latitude,
   longitude,
@@ -61,23 +45,27 @@ export function WeatherWidget({
   longitude: number;
   elevation?: number | null;
 }) {
+  const locationKey = `${latitude}:${longitude}`;
+  const [expandedLocation, setExpandedLocation] = useState<string | null>(null);
+  const showMore = expandedLocation === locationKey;
+
   const { data, isPending, isFetching, isError, refetch, dataUpdatedAt } =
     useQuery<Forecast>({
-      // Version the cache key so a previously cached 7-day response is refetched.
       queryKey: ["weather", latitude, longitude, "16-day"],
       queryFn: async ({ signal }) => {
-        const r = await fetch(
+        const response = await fetch(
           `/api/weather?latitude=${latitude}&longitude=${longitude}`,
           { signal },
         );
-        if (!r.ok) throw Error("Forecast unavailable");
-        const result = await r.json();
+        if (!response.ok) throw Error("Forecast unavailable");
+        const result = await response.json();
         if (!result.current_weather || !result.daily)
           throw Error("Incomplete forecast");
         return result;
       },
       staleTime: 15 * 60 * 1000,
     });
+
   if (isPending)
     return (
       <p role="status" className="py-4 text-sm text-[var(--muted)]">
@@ -86,10 +74,7 @@ export function WeatherWidget({
     );
   if (!data)
     return (
-      <div
-        role="alert"
-        className="space-y-3 rounded border bg-[var(--surface)] p-4"
-      >
+      <div role="alert" className="weather-unavailable">
         <p className="text-sm text-[var(--muted)]">
           Weather is currently unavailable. Try again when connected.
         </p>
@@ -103,35 +88,43 @@ export function WeatherWidget({
         </Button>
       </div>
     );
-  const { current_weather: c, daily: d } = data;
-  const snow = d.snowfall_sum?.[0];
-  const wind = d.wind_speed_10m_max?.[0];
-  const maxTemp = d.temperature_2m_max?.[0];
-  const risk =
-    snow != null && wind != null && maxTemp != null
-      ? weatherHeuristic(snow, wind, maxTemp)
-      : null;
+
+  const { current_weather: current, daily } = data;
+  const snow = daily.snowfall_sum?.[0];
+  const forecastDays = daily.time.slice(1, 16);
+  const visibleDays = showMore ? forecastDays : forecastDays.slice(0, 5);
+  const [modelDate, modelTime] = current.time.split("T");
+  const formattedModelDate = modelDate
+    ? new Date(`${modelDate}T12:00:00`).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "";
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-3">
-            <Cloud className="size-6 text-[var(--muted)]" />
-            <span className="text-3xl font-medium tabular-nums">
-              {c.temperature} °C
-            </span>
-            <span className="text-sm text-[var(--muted)]">
-              {conditions(c.weathercode)}
-            </span>
+    <div className="weather-widget">
+      <div className="weather-current">
+        <div className="flex min-w-0 items-center gap-4">
+          <span className="weather-current-icon" aria-hidden="true">
+            <Cloud className="size-7" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-4xl font-semibold tracking-tight tabular-nums">
+                {current.temperature}°
+              </span>
+              <span className="font-medium text-[var(--muted)]">
+                {conditions(current.weathercode)}
+              </span>
+            </div>
+            <p className="mt-1 text-sm text-[var(--muted)]">Current conditions</p>
           </div>
-          <p className="mt-2 text-xs text-[var(--muted)]">
-            Model time {c.time.replace("T", " ")}
-            {data.timezone ? ` · ${data.timezone}` : ""}
-          </p>
         </div>
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon"
+          className="shrink-0 rounded-full"
           aria-label="Refresh weather"
           disabled={isFetching}
           onClick={() => refetch()}
@@ -139,76 +132,75 @@ export function WeatherWidget({
           <RefreshCw className={isFetching ? "animate-spin" : ""} />
         </Button>
       </div>
-      <p className="flex items-center gap-2 text-sm">
-        <Wind className="size-4 text-[var(--muted)]" />
-        Wind {c.windspeed} km/h · {c.winddirection}°
-      </p>
+
+      <div className="weather-metrics">
+        <div className="weather-metric">
+          <Wind className="size-4 shrink-0 text-[var(--muted)]" />
+          <span><span className="text-[var(--muted)]">Wind</span> {current.windspeed} km/h · {current.winddirection}°</span>
+        </div>
+        <div className="weather-metric">
+          <span className="text-[var(--muted)]">Today’s snowfall</span>
+          <span className="font-semibold tabular-nums">{snow != null ? `${snow.toFixed(1)} cm` : "Unavailable"}</span>
+        </div>
+        <p className="weather-model-time">
+          Updated {formattedModelDate}{modelTime ? `, ${modelTime.slice(0, 5)}` : ""}
+          {data.timezone ? ` · ${data.timezone}` : ""}
+        </p>
+      </div>
+
       {isError ? (
         <p role="status" className="text-sm text-[var(--danger)]">
           Refresh failed. Showing the last forecast received at{" "}
           {new Date(dataUpdatedAt).toLocaleTimeString()}.
         </p>
       ) : null}
-      <div>
-        <h3 className="mb-3 text-sm font-medium">
-          {d.time.length > 1 ? `Next ${Math.min(15, d.time.length - 1)} days` : "Forecast"}
-        </h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {d.time.slice(1, 16).map((day, i) => (
-            <div key={day} className="min-w-0 rounded border bg-[var(--surface)] p-2 font-sans">
-              <p className="text-xs font-medium leading-5">
-                {new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
-              </p>
-              <p className="my-1 min-h-8 text-xs leading-4 text-[var(--muted)]">
-                {conditions(d.weathercode[i + 1])}
-              </p>
-              <p className="whitespace-nowrap text-xs font-medium tabular-nums">
-                {Math.round(d.temperature_2m_max[i + 1])}° / {Math.round(d.temperature_2m_min[i + 1])}°
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-      {risk ? (
-        <details className="rounded border bg-[var(--surface)] p-4">
-          <summary className="text-sm font-medium">
-            Snow & wind indicator · {risk.score}/5
-          </summary>
-          <div className="mt-3 space-y-2 text-sm text-[var(--muted)]">
-            <p>
-              Experimental weather heuristic based on forecast snowfall, wind,
-              and temperature. This is not an official avalanche bulletin or a
-              mountain safety assessment.
-            </p>
-            {risk.reasons.length ? (
-              <ul className="list-inside list-disc">
-                {risk.reasons.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>
-                No elevated inputs detected by this limited heuristic. Local
-                hazards may still exist.
-              </p>
-            )}
-            <p>
-              Check local forecasts, avalanche bulletins, and route conditions
-              before travelling.
-            </p>
-            <p>
-              Today: {snow?.toFixed(1)} cm snowfall · peak gusts{" "}
-              {d.wind_gusts_10m_max?.[0]?.toFixed(0) ?? "unavailable"} km/h
-            </p>
+
+      <section aria-label="Weather forecast">
+        <div className="weather-forecast-heading">
+          <div>
+            <h3>Forecast</h3>
+            <p>{showMore ? "The next 15 days" : "The next 5 days"}</p>
           </div>
-        </details>
-      ) : null}
+          <span className="weather-day-count">{visibleDays.length} days</span>
+        </div>
+        <div className="weather-days-grid">
+          {visibleDays.map((day, index) => {
+            const dayIndex = index + 1;
+            return (
+              <article className="weather-day-card" key={day}>
+                <p className="weather-day-date">
+                  {new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </p>
+                <p className="weather-day-condition">
+                  {conditions(daily.weathercode[dayIndex])}
+                </p>
+                <p className="weather-day-temperature">
+                  <strong>{Math.round(daily.temperature_2m_max[dayIndex])}°</strong>
+                  <span>{Math.round(daily.temperature_2m_min[dayIndex])}°</span>
+                </p>
+              </article>
+            );
+          })}
+        </div>
+        {forecastDays.length > 5 ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4"
+            onClick={() => setExpandedLocation(showMore ? null : locationKey)}
+          >
+            {showMore ? <ChevronUp /> : <ChevronDown />}
+            {showMore ? "Show fewer days" : "Show me more · next 10 days"}
+          </Button>
+        ) : null}
+      </section>
+
       <p className="text-xs leading-5 text-[var(--muted)]">
-        Source:{" "}
+        Source: {" "}
         <a
           href="https://open-meteo.com/"
           target="_blank"

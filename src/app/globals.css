@@ -257,6 +257,9 @@ h2 {
 }
 
 @layer components {
+  .dossier-page {
+    max-width: 1440px;
+  }
   .dossier-hero {
     display: grid;
     overflow: hidden;
@@ -265,31 +268,264 @@ h2 {
     background: var(--surface);
     box-shadow: 0 8px 26px rgba(35, 48, 38, 0.055);
   }
+  .dossier-hero > :first-child {
+    height: 240px;
+  }
+  .dossier-hero > :first-child img,
+  .dossier-hero > :first-child video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .dossier-hero > :nth-child(2) {
+    justify-content: flex-start;
+    padding: 24px;
+  }
   .dossier-hero .atlas-facts {
-    gap: 20px 32px;
-    padding-block: 24px;
+    gap: 16px 28px;
+    padding-block: 18px;
   }
   .dossier-hero .atlas-facts dd {
     color: var(--foreground);
     font-size: 1.25rem;
     font-weight: 600;
   }
-  .dossier-content .atlas-section {
+  .dossier-page .atlas-section {
     padding: 24px;
     border: 1px solid var(--border);
     border-radius: 18px;
     background: var(--surface);
     box-shadow: 0 3px 12px rgba(35, 48, 38, 0.035);
   }
-  .dossier-content > #attachments {
-    grid-column: 1 / -1;
+  .dossier-section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 18px;
+    padding: 0 0 14px;
+    border-bottom: 1px solid var(--border);
   }
-  .dossier-content .atlas-section > h2 {
+  .dossier-section-nav a {
+    padding: 9px 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 550;
+    text-decoration: none;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  .dossier-section-nav a:hover,
+  .dossier-section-nav a:focus-visible {
+    border-color: #b9cbb3;
+    background: var(--accent-soft);
+    color: var(--accent);
+    outline: none;
+  }
+  .dossier-content {
+    display: grid;
+    gap: 18px;
+  }
+  .dossier-coordinates {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
+    font-size: 0.875rem;
+  }
+  .dossier-weather {
+    border-block: 1px solid var(--border);
+    padding-block: 14px;
+  }
+  .dossier-weather summary {
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 650;
+  }
+  .dossier-nearby-grid {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  }
+  .dossier-nearby-card {
+    display: flex;
+    min-height: 72px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    text-decoration: none;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+  .dossier-nearby-card:hover {
+    border-color: #b9cbb3;
+    background: var(--accent-soft);
+  }
+  .weather-widget {
+    display: grid;
+    gap: 14px;
+  }
+  .weather-current {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    background: linear-gradient(120deg, #f4f7f0, #fffefa 68%);
+    padding: 12px 16px;
+  }
+  .weather-current-icon {
+    display: grid;
+    width: 42px;
+    height: 42px;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: 12px;
+    background: #e4eddf;
+    color: #4f7257;
+  }
+  .weather-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .weather-metric,
+  .weather-model-time {
+    display: flex;
+    min-height: 42px;
+    align-items: center;
+    gap: 9px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--surface);
+    padding: 8px 12px;
+    font-size: 0.8125rem;
+  }
+  .weather-model-time {
+    color: var(--muted);
+  }
+  .weather-forecast-heading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .weather-forecast-heading h3 {
+    font-size: 1.2rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .weather-forecast-heading p {
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+  .weather-day-count {
+    border-radius: 999px;
+    background: var(--accent-soft);
+    padding: 5px 11px;
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 650;
+  }
+  .weather-days-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .weather-day-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 118px;
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    background: var(--surface);
+    padding: 12px;
+    transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  }
+  .weather-day-card:hover {
+    transform: translateY(-2px);
+    border-color: #bdcdb8;
+    box-shadow: 0 7px 18px rgba(35, 48, 38, 0.07);
+  }
+  .weather-day-date {
+    font-size: 0.875rem;
+    font-weight: 650;
+  }
+  .weather-day-condition {
+    min-height: 32px;
+    margin-block: 9px 6px;
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .weather-day-temperature {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+    margin-top: auto;
+  }
+  .weather-day-temperature strong {
+    font-size: 1.1rem;
+  }
+  .weather-day-temperature span {
+    color: var(--muted);
+  }
+  .weather-unavailable {
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    background: var(--surface);
+    padding: 16px;
+  }
+  .capture-form-actions {
+    min-height: 56px;
+    margin-top: 0;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    box-shadow: 0 -10px 20px -18px rgba(35, 48, 38, 0.5);
+    backdrop-filter: blur(10px);
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .capture-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 100;
+    width: min(390px, calc(100vw - 32px));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    padding: 15px 18px;
+    box-shadow: 0 14px 38px rgba(35, 48, 38, 0.2);
+    animation: capture-toast-in 180ms ease-out;
+  }
+  .capture-toast-error {
+    border-color: #e6a19a;
+    border-left: 4px solid var(--danger);
+  }
+  .capture-toast-info {
+    border-left: 4px solid var(--accent);
+  }
+  @keyframes capture-toast-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .dossier-page .atlas-section > h2 {
     display: flex;
     align-items: center;
     gap: 11px;
   }
-  .dossier-content .atlas-section > h2::before {
+  .dossier-page .atlas-section > h2::before {
     width: 7px;
     height: 22px;
     flex: 0 0 auto;
@@ -299,20 +535,32 @@ h2 {
   }
   @media (min-width: 1024px) {
     .dossier-hero {
+      height: 380px;
       grid-template-columns: 1.1fr 1fr;
     }
+    .dossier-hero > :first-child {
+      height: 100%;
+      min-height: 0;
+    }
+    .dossier-hero > :nth-child(2) {
+      padding: 28px 34px;
+    }
     .dossier-content {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      column-gap: 40px;
-      align-items: start;
+      gap: 20px;
     }
-    .dossier-content > #route {
-      grid-column: 2;
-      grid-row: 1 / span 2;
+    .dossier-page .atlas-section {
+      min-width: 0;
     }
-    .dossier-content > #notes {
-      grid-column: 1;
+  }
+  @media (max-width: 767px) {
+    .weather-metrics {
+      grid-template-columns: 1fr;
+    }
+    .weather-days-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .weather-day-card {
+      min-height: 112px;
     }
   }
 }

@@ -199,7 +199,7 @@ export function ExplorationStats({
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
               aria-label="Search all discoveries"
-              placeholder="Search places, geography, and research notes"
+              placeholder="Search places and geography"
               className="pl-9"
             />
           </div>

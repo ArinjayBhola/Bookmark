@@ -63,7 +63,8 @@ export function WeatherWidget({
 }) {
   const { data, isPending, isFetching, isError, refetch, dataUpdatedAt } =
     useQuery<Forecast>({
-      queryKey: ["weather", latitude, longitude],
+      // Version the cache key so a previously cached 7-day response is refetched.
+      queryKey: ["weather", latitude, longitude, "16-day"],
       queryFn: async ({ signal }) => {
         const r = await fetch(
           `/api/weather?latitude=${latitude}&longitude=${longitude}`,
@@ -148,23 +149,29 @@ export function WeatherWidget({
           {new Date(dataUpdatedAt).toLocaleTimeString()}.
         </p>
       ) : null}
-      <div className="grid grid-cols-3 divide-x border-y py-4">
-        {d.time.slice(1, 4).map((day, i) => (
-          <div key={day} className="px-2 text-center sm:px-4">
-            <p className="text-sm font-medium">
-              {new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
-                weekday: "short",
-              })}
-            </p>
-            <p className="my-1 text-xs text-[var(--muted)]">
-              {conditions(d.weathercode[i + 1])}
-            </p>
-            <p className="text-sm tabular-nums">
-              {Math.round(d.temperature_2m_max[i + 1])}° /{" "}
-              {Math.round(d.temperature_2m_min[i + 1])}°
-            </p>
-          </div>
-        ))}
+      <div>
+        <h3 className="mb-3 text-sm font-medium">
+          {d.time.length > 1 ? `Next ${Math.min(15, d.time.length - 1)} days` : "Forecast"}
+        </h3>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {d.time.slice(1, 16).map((day, i) => (
+            <div key={day} className="min-w-0 rounded border bg-[var(--surface)] p-2 font-sans">
+              <p className="text-xs font-medium leading-5">
+                {new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                })}
+              </p>
+              <p className="my-1 min-h-8 text-xs leading-4 text-[var(--muted)]">
+                {conditions(d.weathercode[i + 1])}
+              </p>
+              <p className="whitespace-nowrap text-xs font-medium tabular-nums">
+                {Math.round(d.temperature_2m_max[i + 1])}° / {Math.round(d.temperature_2m_min[i + 1])}°
+              </p>
+            </div>
+          ))}
+        </div>
       </div>
       {risk ? (
         <details className="rounded border bg-[var(--surface)] p-4">

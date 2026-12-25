@@ -621,17 +621,7 @@ export function DossierPageView({ initialDiscovery: d }: DossierPageViewProps) {
         <DialogContent className="max-w-5xl">
           <DialogHeader>
             <DialogTitle className="pr-6">{media?.name}</DialogTitle>
-            <DialogDescription>
-              Saved media ·{" "}
-              <a
-                href={media ? getMediaUrl(media) : "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[var(--accent)] underline"
-              >
-                Open original
-              </a>
-            </DialogDescription>
+            <DialogDescription>Saved media</DialogDescription>
           </DialogHeader>
           {media ? <MediaVisual key={media.id} item={media} large /> : null}
         </DialogContent>
